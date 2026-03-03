@@ -1,0 +1,125 @@
+{
+  "projectType": "infrastructure",
+  "projectName": "Prometheus Storage Box Exporter",
+  "projectDescription": "Modern Prometheus exporter for Hetzner Storage Box with comprehensive metrics",
+  "theme": "aspen",
+  "primaryColor": "#D14124",
+  "lightColor": "#FF6B45",
+  "darkColor": "#A12E1A",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Installation",
+            "pages": [
+              "installation/docker",
+              "installation/kubernetes",
+              "installation/binary"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/authentication",
+              "configuration/environment-variables",
+              "configuration/caching"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/docker-compose",
+              "deployment/kubernetes",
+              "deployment/prometheus-config"
+            ]
+          },
+          {
+            "group": "Monitoring",
+            "pages": [
+              "monitoring/grafana-dashboard",
+              "monitoring/alerting"
+            ]
+          },
+          {
+            "group": "Troubleshooting",
+            "pages": [
+              "troubleshooting/common-issues",
+              "troubleshooting/debugging"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Metrics Reference",
+        "groups": [
+          {
+            "group": "Metrics",
+            "pages": [
+              "metrics/overview",
+              "metrics/storage",
+              "metrics/access-settings",
+              "metrics/protection",
+              "metrics/exporter"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Development",
+        "groups": [
+          {
+            "group": "Contributing",
+            "pages": [
+              "development/architecture",
+              "development/building",
+              "development/testing",
+              "development/contributing"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "15+ comprehensive Prometheus metrics for storage monitoring",
+    "Multi-architecture Docker images (amd64, arm64)",
+    "Kubernetes-ready with pre-built manifests and health checks",
+    "Optional caching system for rate limit management",
+    "Grafana dashboard with 21 panels included",
+    "Bearer token authentication with Hetzner API",
+    "Structured logging and error handling"
+  ],
+  "publicApiSurface": [
+    "GET /metrics - Prometheus metrics endpoint",
+    "GET /health - Health check endpoint",
+    "HETZNER_TOKEN - API token configuration",
+    "HETZNER_TOKEN_FILE - Token file path configuration",
+    "LISTEN_ADDRESS - Server listen address",
+    "METRICS_PATH - Metrics endpoint path",
+    "LOG_LEVEL - Logging level (debug, info, warn, error)",
+    "CACHE_TTL - Cache TTL in seconds",
+    "CACHE_MAX_SIZE - Cache size limit in bytes",
+    "CACHE_CLEANUP_INTERVAL - Cache cleanup interval",
+    "storagebox_disk_quota_bytes - Total storage quota",
+    "storagebox_disk_usage_bytes - Total used diskspace",
+    "storagebox_disk_usage_data_bytes - Data files usage",
+    "storagebox_disk_usage_snapshots_bytes - Snapshot usage",
+    "storagebox_info - Storage box information",
+    "storagebox_status - Current status",
+    "storagebox_access_*_enabled - Access settings (SSH, Samba, WebDAV, ZFS)",
+    "storagebox_reachable_externally - External reachability",
+    "storagebox_snapshot_plan_enabled - Snapshot plan status",
+    "storagebox_protection_delete - Delete protection",
+    "storagebox_created_timestamp - Creation timestamp",
+    "storagebox_exporter_* - Exporter health and performance metrics"
+  ]
+}

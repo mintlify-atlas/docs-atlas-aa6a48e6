@@ -1,0 +1,518 @@
+---
+title: Binary Installation
+description: Download and install the Prometheus Storage Box Exporter as a standalone binary
+---
+
+Install the Storage Box Exporter as a standalone binary for direct execution on Linux, macOS, or Windows systems.
+
+## Supported Platforms
+
+Pre-built binaries are available for multiple platforms and architectures:
+
+| Platform | Architecture | Binary Name |
+|----------|--------------|-------------|
+| Linux | x86_64 (amd64) | `prometheus-storagebox-exporter_linux_x86_64.tar.gz` |
+| Linux | arm64 | `prometheus-storagebox-exporter_linux_arm64.tar.gz` |
+| Linux | armv7 | `prometheus-storagebox-exporter_linux_armv7.tar.gz` |
+| macOS | x86_64 (Intel) | `prometheus-storagebox-exporter_darwin_x86_64.tar.gz` |
+| macOS | arm64 (Apple Silicon) | `prometheus-storagebox-exporter_darwin_arm64.tar.gz` |
+| Windows | x86_64 | `prometheus-storagebox-exporter_windows_x86_64.zip` |
+
+## Quick Install (Linux/macOS)
+
+<Steps>
+  <Step title="Download the latest release">
+    <CodeGroup>
+      ```bash Linux x86_64
+      wget https://github.com/crstian19/prometheus-storagebox-exporter/releases/latest/download/prometheus-storagebox-exporter_linux_x86_64.tar.gz
+      ```
+
+      ```bash Linux arm64
+      wget https://github.com/crstian19/prometheus-storagebox-exporter/releases/latest/download/prometheus-storagebox-exporter_linux_arm64.tar.gz
+      ```
+
+      ```bash macOS Intel
+      wget https://github.com/crstian19/prometheus-storagebox-exporter/releases/latest/download/prometheus-storagebox-exporter_darwin_x86_64.tar.gz
+      ```
+
+      ```bash macOS Apple Silicon
+      wget https://github.com/crstian19/prometheus-storagebox-exporter/releases/latest/download/prometheus-storagebox-exporter_darwin_arm64.tar.gz
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Extract the archive">
+    ```bash
+    tar xzf prometheus-storagebox-exporter_linux_x86_64.tar.gz
+    ```
+  </Step>
+
+  <Step title="Run the exporter">
+    <CodeGroup>
+      ```bash Environment Variable
+      export HETZNER_TOKEN="your-api-token"
+      ./prometheus-storagebox-exporter
+      ```
+
+      ```bash Token File (Recommended)
+      echo "your-api-token" > /run/secrets/hetzner-token
+      export HETZNER_TOKEN_FILE="/run/secrets/hetzner-token"
+      ./prometheus-storagebox-exporter
+      ```
+
+      ```bash Command Line Flag
+      ./prometheus-storagebox-exporter --hetzner-token="your-api-token"
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Verify the installation">
+    ```bash
+    curl http://localhost:9509/metrics
+    ```
+  </Step>
+</Steps>
+
+## Installation with Checksum Verification
+
+<Steps>
+  <Step title="Download binary and checksums">
+    ```bash
+    wget https://github.com/crstian19/prometheus-storagebox-exporter/releases/latest/download/prometheus-storagebox-exporter_linux_x86_64.tar.gz
+    wget https://github.com/crstian19/prometheus-storagebox-exporter/releases/latest/download/checksums.txt
+    ```
+  </Step>
+
+  <Step title="Verify checksum">
+    ```bash
+    sha256sum -c checksums.txt --ignore-missing
+    ```
+
+    Expected output:
+    ```
+    prometheus-storagebox-exporter_linux_x86_64.tar.gz: OK
+    ```
+  </Step>
+
+  <Step title="Extract and run">
+    ```bash
+    tar xzf prometheus-storagebox-exporter_linux_x86_64.tar.gz
+    ./prometheus-storagebox-exporter --version
+    ```
+  </Step>
+</Steps>
+
+<Note>
+Always verify checksums when downloading binaries to ensure integrity and authenticity.
+</Note>
+
+## System-wide Installation
+
+### Linux
+
+<Steps>
+  <Step title="Download and extract">
+    ```bash
+    wget https://github.com/crstian19/prometheus-storagebox-exporter/releases/latest/download/prometheus-storagebox-exporter_linux_x86_64.tar.gz
+    tar xzf prometheus-storagebox-exporter_linux_x86_64.tar.gz
+    ```
+  </Step>
+
+  <Step title="Install to system path">
+    ```bash
+    sudo mv prometheus-storagebox-exporter /usr/local/bin/
+    sudo chmod +x /usr/local/bin/prometheus-storagebox-exporter
+    ```
+  </Step>
+
+  <Step title="Create systemd service">
+    ```bash
+    sudo tee /etc/systemd/system/storagebox-exporter.service > /dev/null <<EOF
+    [Unit]
+    Description=Prometheus Hetzner Storage Box Exporter
+    Documentation=https://github.com/crstian19/prometheus-storagebox-exporter
+    After=network-online.target
+    Wants=network-online.target
+
+    [Service]
+    Type=simple
+    User=prometheus
+    Group=prometheus
+    ExecStart=/usr/local/bin/prometheus-storagebox-exporter
+    EnvironmentFile=/etc/default/storagebox-exporter
+    Restart=on-failure
+    RestartSec=5s
+
+    # Security settings
+    NoNewPrivileges=true
+    ProtectSystem=strict
+    ProtectHome=true
+    ReadWritePaths=/var/log
+
+    [Install]
+    WantedBy=multi-user.target
+    EOF
+    ```
+  </Step>
+
+  <Step title="Create environment file">
+    ```bash
+    sudo tee /etc/default/storagebox-exporter > /dev/null <<EOF
+    HETZNER_TOKEN_FILE=/etc/storagebox-exporter/token
+    LISTEN_ADDRESS=:9509
+    METRICS_PATH=/metrics
+    LOG_LEVEL=info
+    EOF
+    ```
+  </Step>
+
+  <Step title="Store token securely">
+    ```bash
+    sudo mkdir -p /etc/storagebox-exporter
+    echo "your-api-token" | sudo tee /etc/storagebox-exporter/token > /dev/null
+    sudo chmod 600 /etc/storagebox-exporter/token
+    sudo chown prometheus:prometheus /etc/storagebox-exporter/token
+    ```
+  </Step>
+
+  <Step title="Create prometheus user">
+    ```bash
+    sudo useradd --system --no-create-home --shell /bin/false prometheus
+    ```
+  </Step>
+
+  <Step title="Start the service">
+    ```bash
+    sudo systemctl daemon-reload
+    sudo systemctl enable storagebox-exporter
+    sudo systemctl start storagebox-exporter
+    ```
+  </Step>
+
+  <Step title="Check status">
+    ```bash
+    sudo systemctl status storagebox-exporter
+    sudo journalctl -u storagebox-exporter -f
+    ```
+  </Step>
+</Steps>
+
+### macOS
+
+<Steps>
+  <Step title="Download and extract">
+    ```bash
+    wget https://github.com/crstian19/prometheus-storagebox-exporter/releases/latest/download/prometheus-storagebox-exporter_darwin_arm64.tar.gz
+    tar xzf prometheus-storagebox-exporter_darwin_arm64.tar.gz
+    ```
+  </Step>
+
+  <Step title="Install to system path">
+    ```bash
+    sudo mv prometheus-storagebox-exporter /usr/local/bin/
+    sudo chmod +x /usr/local/bin/prometheus-storagebox-exporter
+    ```
+  </Step>
+
+  <Step title="Create LaunchDaemon">
+    ```bash
+    sudo tee /Library/LaunchDaemons/com.storagebox.exporter.plist > /dev/null <<EOF
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+        <key>Label</key>
+        <string>com.storagebox.exporter</string>
+        <key>ProgramArguments</key>
+        <array>
+            <string>/usr/local/bin/prometheus-storagebox-exporter</string>
+        </array>
+        <key>EnvironmentVariables</key>
+        <dict>
+            <key>HETZNER_TOKEN</key>
+            <string>your-api-token</string>
+        </dict>
+        <key>RunAtLoad</key>
+        <true/>
+        <key>KeepAlive</key>
+        <true/>
+        <key>StandardOutPath</key>
+        <string>/usr/local/var/log/storagebox-exporter.log</string>
+        <key>StandardErrorPath</key>
+        <string>/usr/local/var/log/storagebox-exporter.err</string>
+    </dict>
+    </plist>
+    EOF
+    ```
+  </Step>
+
+  <Step title="Start the service">
+    ```bash
+    sudo launchctl load /Library/LaunchDaemons/com.storagebox.exporter.plist
+    sudo launchctl start com.storagebox.exporter
+    ```
+  </Step>
+</Steps>
+
+## Building from Source
+
+Build the exporter yourself using Go:
+
+<Steps>
+  <Step title="Install prerequisites">
+    - Go 1.25.5 or later
+    - Git
+    - Make (optional)
+  </Step>
+
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/crstian19/prometheus-storagebox-exporter.git
+    cd prometheus-storagebox-exporter
+    ```
+  </Step>
+
+  <Step title="Build the binary">
+    <CodeGroup>
+      ```bash Using Make
+      make build
+      ```
+
+      ```bash Using Go directly
+      CGO_ENABLED=0 go build \
+        -ldflags "-w -s -X main.Version=$(git describe --tags --always) -X main.GitCommit=$(git rev-parse HEAD) -X main.BuildDate=$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
+        -o prometheus-storagebox-exporter .
+      ```
+
+      ```bash Build for all platforms
+      make build-all
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Run tests">
+    ```bash
+    make test
+    ```
+  </Step>
+
+  <Step title="Install to GOPATH">
+    ```bash
+    make install
+    ```
+  </Step>
+</Steps>
+
+## Command-Line Options
+
+The exporter supports the following command-line flags:
+
+```bash
+./prometheus-storagebox-exporter --help
+```
+
+### Available Flags
+
+| Flag | Environment Variable | Default | Description |
+|------|---------------------|---------|-------------|
+| `--hetzner-token` | `HETZNER_TOKEN` | *required* | Hetzner API token |
+| `--hetzner-token-file` | `HETZNER_TOKEN_FILE` | - | Path to file containing token |
+| `--listen-address` | `LISTEN_ADDRESS` | `:9509` | Address to listen on |
+| `--metrics-path` | `METRICS_PATH` | `/metrics` | Path for metrics endpoint |
+| `--log-level` | `LOG_LEVEL` | `info` | Log level (debug, info, warn, error) |
+| `--cache-ttl` | `CACHE_TTL` | `0` | Cache TTL in seconds |
+| `--cache-max-size` | `CACHE_MAX_SIZE` | `0` | Cache max size in bytes |
+| `--cache-cleanup-interval` | `CACHE_CLEANUP_INTERVAL` | `0` | Cleanup interval in seconds |
+| `--cache-storage-type` | `CACHE_STORAGE_TYPE` | `memory` | Cache storage type |
+| `--version` | - | - | Show version and exit |
+
+### Examples
+
+<CodeGroup>
+  ```bash Basic usage
+  ./prometheus-storagebox-exporter --hetzner-token="your-token"
+  ```
+
+  ```bash Custom port and path
+  ./prometheus-storagebox-exporter \
+    --hetzner-token="your-token" \
+    --listen-address=":8080" \
+    --metrics-path="/storagebox-metrics"
+  ```
+
+  ```bash With caching enabled
+  ./prometheus-storagebox-exporter \
+    --hetzner-token="your-token" \
+    --cache-ttl=60 \
+    --cache-max-size=1048576 \
+    --log-level=debug
+  ```
+
+  ```bash Using token file
+  ./prometheus-storagebox-exporter \
+    --hetzner-token-file="/run/secrets/hetzner-token" \
+    --log-level=info
+  ```
+</CodeGroup>
+
+<Warning>
+Never use both `--hetzner-token` and `--hetzner-token-file` simultaneously. The exporter will exit with an error.
+</Warning>
+
+## Version Information
+
+Check the installed version:
+
+```bash
+./prometheus-storagebox-exporter --version
+```
+
+Example output:
+```
+Prometheus Storage Box Exporter
+Version: v1.0.0
+Git Commit: abc123def456
+Build Date: 2026-03-03T10:00:00Z
+```
+
+## Configuration Files
+
+While the exporter primarily uses environment variables and flags, you can create wrapper scripts:
+
+```bash run-exporter.sh
+#!/bin/bash
+
+# Load configuration
+export HETZNER_TOKEN_FILE="/etc/storagebox-exporter/token"
+export LISTEN_ADDRESS=":9509"
+export METRICS_PATH="/metrics"
+export LOG_LEVEL="info"
+
+# Run exporter
+exec /usr/local/bin/prometheus-storagebox-exporter "$@"
+```
+
+Make it executable:
+```bash
+chmod +x run-exporter.sh
+./run-exporter.sh
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Permission denied when running binary">
+    Make the binary executable:
+    ```bash
+    chmod +x prometheus-storagebox-exporter
+    ```
+  </Accordion>
+
+  <Accordion title="Token file not found error">
+    Verify the file exists and is readable:
+    ```bash
+    ls -la /run/secrets/hetzner-token
+    cat /run/secrets/hetzner-token
+    ```
+  </Accordion>
+
+  <Accordion title="Systemd service fails to start">
+    Check logs and status:
+    ```bash
+    sudo systemctl status storagebox-exporter
+    sudo journalctl -u storagebox-exporter -n 50
+    ```
+    
+    Verify user permissions:
+    ```bash
+    sudo -u prometheus /usr/local/bin/prometheus-storagebox-exporter --version
+    ```
+  </Accordion>
+
+  <Accordion title="Port already in use">
+    Change the listen address:
+    ```bash
+    ./prometheus-storagebox-exporter --listen-address=":9510"
+    ```
+    
+    Or find what's using the port:
+    ```bash
+    sudo lsof -i :9509
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Upgrading
+
+To upgrade to a new version:
+
+<Steps>
+  <Step title="Download new version">
+    ```bash
+    wget https://github.com/crstian19/prometheus-storagebox-exporter/releases/download/v1.1.0/prometheus-storagebox-exporter_linux_x86_64.tar.gz
+    ```
+  </Step>
+
+  <Step title="Stop the service">
+    ```bash
+    sudo systemctl stop storagebox-exporter
+    ```
+  </Step>
+
+  <Step title="Replace binary">
+    ```bash
+    tar xzf prometheus-storagebox-exporter_linux_x86_64.tar.gz
+    sudo mv prometheus-storagebox-exporter /usr/local/bin/
+    sudo chmod +x /usr/local/bin/prometheus-storagebox-exporter
+    ```
+  </Step>
+
+  <Step title="Start the service">
+    ```bash
+    sudo systemctl start storagebox-exporter
+    sudo systemctl status storagebox-exporter
+    ```
+  </Step>
+</Steps>
+
+## Uninstall
+
+### Systemd Service
+
+```bash
+# Stop and disable service
+sudo systemctl stop storagebox-exporter
+sudo systemctl disable storagebox-exporter
+
+# Remove files
+sudo rm /usr/local/bin/prometheus-storagebox-exporter
+sudo rm /etc/systemd/system/storagebox-exporter.service
+sudo rm -rf /etc/storagebox-exporter
+sudo rm /etc/default/storagebox-exporter
+
+# Reload systemd
+sudo systemctl daemon-reload
+```
+
+### macOS LaunchDaemon
+
+```bash
+# Stop and unload service
+sudo launchctl stop com.storagebox.exporter
+sudo launchctl unload /Library/LaunchDaemons/com.storagebox.exporter.plist
+
+# Remove files
+sudo rm /usr/local/bin/prometheus-storagebox-exporter
+sudo rm /Library/LaunchDaemons/com.storagebox.exporter.plist
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Configuration" icon="gear" href="/configuration/environment-variables">
+    Configure environment variables and advanced settings
+  </Card>
+  <Card title="Prometheus Setup" icon="chart-line" href="/deployment/prometheus-config">
+    Integrate with Prometheus for metrics collection
+  </Card>
+</CardGroup>

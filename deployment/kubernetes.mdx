@@ -1,0 +1,647 @@
+---
+title: 'Kubernetes Deployment'
+description: 'Deploy the Storage Box Exporter on Kubernetes with ServiceMonitor support'
+icon: 'dharmachakra'
+---
+
+## Overview
+
+Deploy the Prometheus Storage Box Exporter on Kubernetes with native Prometheus Operator integration using ServiceMonitor.
+
+## Prerequisites
+
+- Kubernetes cluster 1.19+
+- kubectl configured and connected
+- Hetzner API token with read permissions
+- (Optional) Prometheus Operator for ServiceMonitor support
+
+## Quick Deploy
+
+<Steps>
+  <Step title="Create namespace">
+    ```bash
+    kubectl create namespace monitoring
+    ```
+  </Step>
+
+  <Step title="Create secret with API token">
+    ```bash
+    kubectl create secret generic storagebox-exporter-secret \
+      --from-literal=hetzner-token="your-api-token-here" \
+      -n monitoring
+    ```
+
+    <Warning>
+      Never commit secrets to version control. Use sealed-secrets or external secret management.
+    </Warning>
+  </Step>
+
+  <Step title="Apply manifests">
+    Save the YAML manifests below and apply them:
+    ```bash
+    kubectl apply -f deployment.yaml
+    kubectl apply -f service.yaml
+    kubectl apply -f servicemonitor.yaml  # If using Prometheus Operator
+    ```
+  </Step>
+
+  <Step title="Verify deployment">
+    ```bash
+    # Check pod status
+    kubectl get pods -n monitoring -l app=storagebox-exporter
+
+    # Check logs
+    kubectl logs -n monitoring -l app=storagebox-exporter
+
+    # Test metrics endpoint
+    kubectl port-forward -n monitoring svc/storagebox-exporter 9509:9509
+    curl http://localhost:9509/metrics
+    ```
+  </Step>
+</Steps>
+
+## Kubernetes Manifests
+
+<CodeGroup>
+```yaml Secret
+apiVersion: v1
+kind: Secret
+metadata:
+  name: storagebox-exporter-secret
+  namespace: monitoring
+type: Opaque
+stringData:
+  hetzner-token: "your-api-token-here"
+```
+
+```yaml Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storagebox-exporter
+  namespace: monitoring
+  labels:
+    app: storagebox-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: storagebox-exporter
+  template:
+    metadata:
+      labels:
+        app: storagebox-exporter
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9509"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+      - name: storagebox-exporter
+        image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 9509
+          name: metrics
+          protocol: TCP
+        env:
+        - name: HETZNER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: storagebox-exporter-secret
+              key: hetzner-token
+        - name: LOG_LEVEL
+          value: "info"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: metrics
+          initialDelaySeconds: 10
+          periodSeconds: 30
+          timeoutSeconds: 5
+          successThreshold: 1
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: metrics
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+          successThreshold: 1
+          failureThreshold: 3
+        resources:
+          requests:
+            memory: "32Mi"
+            cpu: "50m"
+          limits:
+            memory: "64Mi"
+            cpu: "100m"
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 65534
+          capabilities:
+            drop:
+            - ALL
+```
+
+```yaml Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: storagebox-exporter
+  namespace: monitoring
+  labels:
+    app: storagebox-exporter
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9509"
+spec:
+  type: ClusterIP
+  ports:
+  - port: 9509
+    targetPort: metrics
+    protocol: TCP
+    name: metrics
+  selector:
+    app: storagebox-exporter
+```
+
+```yaml ServiceMonitor
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: storagebox-exporter
+  namespace: monitoring
+  labels:
+    app: storagebox-exporter
+spec:
+  selector:
+    matchLabels:
+      app: storagebox-exporter
+  endpoints:
+  - port: metrics
+    interval: 60s
+    scrapeTimeout: 30s
+    path: /metrics
+```
+
+```yaml Complete (All-in-One)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: storagebox-exporter-secret
+  namespace: monitoring
+type: Opaque
+stringData:
+  hetzner-token: "your-api-token-here"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storagebox-exporter
+  namespace: monitoring
+  labels:
+    app: storagebox-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: storagebox-exporter
+  template:
+    metadata:
+      labels:
+        app: storagebox-exporter
+    spec:
+      containers:
+      - name: storagebox-exporter
+        image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+        ports:
+        - containerPort: 9509
+          name: metrics
+        env:
+        - name: HETZNER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: storagebox-exporter-secret
+              key: hetzner-token
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: metrics
+          initialDelaySeconds: 10
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: metrics
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          requests:
+            memory: "32Mi"
+            cpu: "50m"
+          limits:
+            memory: "64Mi"
+            cpu: "100m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: storagebox-exporter
+  namespace: monitoring
+  labels:
+    app: storagebox-exporter
+spec:
+  type: ClusterIP
+  ports:
+  - port: 9509
+    targetPort: metrics
+    name: metrics
+  selector:
+    app: storagebox-exporter
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: storagebox-exporter
+  namespace: monitoring
+  labels:
+    app: storagebox-exporter
+spec:
+  selector:
+    matchLabels:
+      app: storagebox-exporter
+  endpoints:
+  - port: metrics
+    interval: 60s
+    scrapeTimeout: 30s
+```
+</CodeGroup>
+
+## Configuration Options
+
+### Environment Variables
+
+Add these to the `env` section of the Deployment:
+
+```yaml
+env:
+- name: HETZNER_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: storagebox-exporter-secret
+      key: hetzner-token
+- name: LOG_LEVEL
+  value: "debug"  # debug, info, warn, error
+- name: METRICS_PATH
+  value: "/metrics"
+- name: LISTEN_ADDRESS
+  value: ":9509"
+# Optional: Enable caching
+- name: CACHE_TTL
+  value: "60"
+- name: CACHE_MAX_SIZE
+  value: "1048576"
+```
+
+### Resource Limits
+
+Recommended resource allocation based on workload:
+
+<Tabs>
+  <Tab title="Small (1-5 Storage Boxes)">
+    ```yaml
+    resources:
+      requests:
+        memory: "32Mi"
+        cpu: "50m"
+      limits:
+        memory: "64Mi"
+        cpu: "100m"
+    ```
+  </Tab>
+
+  <Tab title="Medium (5-20 Storage Boxes)">
+    ```yaml
+    resources:
+      requests:
+        memory: "64Mi"
+        cpu: "100m"
+      limits:
+        memory: "128Mi"
+        cpu: "200m"
+    ```
+  </Tab>
+
+  <Tab title="Large (20+ Storage Boxes)">
+    ```yaml
+    resources:
+      requests:
+        memory: "128Mi"
+        cpu: "200m"
+      limits:
+        memory: "256Mi"
+        cpu: "500m"
+    ```
+  </Tab>
+</Tabs>
+
+### Health Checks
+
+The deployment includes liveness and readiness probes:
+
+```yaml
+livenessProbe:
+  httpGet:
+    path: /health
+    port: metrics
+  initialDelaySeconds: 10
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /health
+    port: metrics
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+```
+
+## High Availability
+
+For production deployments, consider running multiple replicas:
+
+```yaml
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+```
+
+<Warning>
+  When running multiple replicas, enable caching to prevent duplicate API calls to Hetzner.
+</Warning>
+
+## Security Best Practices
+
+### Pod Security Context
+
+```yaml
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 65534
+  capabilities:
+    drop:
+    - ALL
+```
+
+### Network Policies
+
+Restrict network access to the exporter:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: storagebox-exporter
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app: storagebox-exporter
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: monitoring
+    ports:
+    - protocol: TCP
+      port: 9509
+  egress:
+  - to:
+    - namespaceSelector: {}
+    ports:
+    - protocol: TCP
+      port: 443  # Hetzner API
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    - podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - protocol: UDP
+      port: 53  # DNS
+```
+
+## Monitoring with Prometheus Operator
+
+If you're using the Prometheus Operator, the ServiceMonitor will automatically configure scraping:
+
+```yaml
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: storagebox-exporter
+  namespace: monitoring
+  labels:
+    app: storagebox-exporter
+    prometheus: kube-prometheus  # Match your Prometheus selector
+spec:
+  selector:
+    matchLabels:
+      app: storagebox-exporter
+  endpoints:
+  - port: metrics
+    interval: 60s
+    scrapeTimeout: 30s
+    path: /metrics
+    relabelings:
+    - sourceLabels: [__meta_kubernetes_pod_name]
+      targetLabel: pod
+    - sourceLabels: [__meta_kubernetes_namespace]
+      targetLabel: namespace
+```
+
+## Helm Chart (Community)
+
+While there's no official Helm chart, you can create a simple one:
+
+```yaml values.yaml
+image:
+  repository: ghcr.io/crstian19/prometheus-storagebox-exporter
+  tag: latest
+  pullPolicy: Always
+
+replicas: 1
+
+service:
+  type: ClusterIP
+  port: 9509
+
+resources:
+  requests:
+    memory: "32Mi"
+    cpu: "50m"
+  limits:
+    memory: "64Mi"
+    cpu: "100m"
+
+serviceMonitor:
+  enabled: true
+  interval: 60s
+  scrapeTimeout: 30s
+
+secret:
+  hetznerToken: ""  # Set via --set secret.hetznerToken=...
+```
+
+## Troubleshooting
+
+### Check Pod Status
+
+```bash
+# Get pod status
+kubectl get pods -n monitoring -l app=storagebox-exporter
+
+# Describe pod
+kubectl describe pod -n monitoring -l app=storagebox-exporter
+
+# View logs
+kubectl logs -n monitoring -l app=storagebox-exporter -f
+```
+
+### Test Metrics Endpoint
+
+```bash
+# Port forward to local machine
+kubectl port-forward -n monitoring svc/storagebox-exporter 9509:9509
+
+# Curl metrics
+curl http://localhost:9509/metrics
+
+# Check health
+curl http://localhost:9509/health
+```
+
+### Verify ServiceMonitor
+
+```bash
+# Check ServiceMonitor exists
+kubectl get servicemonitor -n monitoring storagebox-exporter
+
+# View ServiceMonitor configuration
+kubectl get servicemonitor -n monitoring storagebox-exporter -o yaml
+
+# Check if Prometheus is discovering the target
+kubectl port-forward -n monitoring svc/prometheus-operated 9090:9090
+# Then visit http://localhost:9090/targets
+```
+
+### Common Issues
+
+<AccordionGroup>
+  <Accordion title="Pod stuck in CrashLoopBackOff">
+    Check the logs for errors:
+    ```bash
+    kubectl logs -n monitoring -l app=storagebox-exporter --previous
+    ```
+
+    Common causes:
+    - Invalid or missing HETZNER_TOKEN
+    - Insufficient resources
+    - Image pull errors
+  </Accordion>
+
+  <Accordion title="Metrics not appearing in Prometheus">
+    Verify the ServiceMonitor is configured correctly:
+    ```bash
+    kubectl get servicemonitor -n monitoring storagebox-exporter -o yaml
+    ```
+
+    Check Prometheus logs:
+    ```bash
+    kubectl logs -n monitoring -l app=prometheus
+    ```
+
+    Verify the service selector matches:
+    ```bash
+    kubectl get svc -n monitoring storagebox-exporter -o yaml
+    kubectl get pods -n monitoring -l app=storagebox-exporter --show-labels
+    ```
+  </Accordion>
+
+  <Accordion title="High memory usage">
+    Increase resource limits or reduce scrape frequency:
+    ```yaml
+    resources:
+      limits:
+        memory: "128Mi"
+    ```
+
+    Enable caching to reduce API calls:
+    ```yaml
+    env:
+    - name: CACHE_TTL
+      value: "60"
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Upgrading
+
+### Rolling Update
+
+```bash
+# Update image tag in deployment
+kubectl set image deployment/storagebox-exporter \
+  storagebox-exporter=ghcr.io/crstian19/prometheus-storagebox-exporter:v1.0.0 \
+  -n monitoring
+
+# Watch rollout status
+kubectl rollout status deployment/storagebox-exporter -n monitoring
+
+# Rollback if needed
+kubectl rollout undo deployment/storagebox-exporter -n monitoring
+```
+
+### Blue-Green Deployment
+
+```bash
+# Create new deployment with different label
+kubectl apply -f deployment-v2.yaml
+
+# Update service selector to point to new deployment
+kubectl patch service storagebox-exporter -n monitoring \
+  -p '{"spec":{"selector":{"version":"v2"}}}'
+
+# Delete old deployment after verification
+kubectl delete deployment storagebox-exporter-v1 -n monitoring
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Prometheus Configuration" icon="chart-mixed" href="/deployment/prometheus-config">
+    Configure Prometheus scraping and retention
+  </Card>
+
+  <Card title="Monitoring Alerts" icon="bell" href="/monitoring/alerting">
+    Set up alerts for storage usage
+  </Card>
+</CardGroup>

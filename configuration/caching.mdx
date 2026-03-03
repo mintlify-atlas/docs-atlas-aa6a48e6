@@ -1,0 +1,558 @@
+---
+title: "Cache Configuration"
+description: "Configure caching to optimize API usage and reduce latency"
+---
+
+## Overview
+
+The Prometheus Storage Box Exporter includes an optional in-memory caching system to reduce API calls to the Hetzner API. By default, **caching is disabled** following Prometheus best practices.
+
+<Warning>
+  Cache is **disabled by default** (`CACHE_TTL=0`). For most use cases, it's recommended to control scraping frequency using Prometheus's `scrape_interval` configuration instead of enabling caching.
+</Warning>
+
+## When to Enable Cache
+
+Consider enabling cache in these scenarios:
+
+<CardGroup cols={2}>
+  <Card title="Multiple Prometheus Instances" icon="server">
+    When multiple Prometheus instances scrape the same exporter to prevent duplicate API calls.
+  </Card>
+  
+  <Card title="Rate Limiting Concerns" icon="gauge-high">
+    When you're approaching Hetzner API rate limits and need to reduce request frequency.
+  </Card>
+  
+  <Card title="Development & Testing" icon="flask">
+    During development to minimize API calls while testing and debugging.
+  </Card>
+  
+  <Card title="High-Frequency Scraping" icon="clock">
+    When scraping more frequently than data changes (storage box metrics don't change rapidly).
+  </Card>
+</CardGroup>
+
+## When NOT to Use Cache
+
+<Warning>
+  Do **not** enable cache in these situations:
+</Warning>
+
+- **Single Prometheus instance**: Use Prometheus's `scrape_interval` instead
+- **Real-time monitoring required**: Cache introduces staleness
+- **Infrequent scraping**: If you scrape less than once per minute, caching adds complexity without benefit
+
+## Cache Configuration Options
+
+The cache is configured through environment variables or command-line flags. All cache settings are optional.
+
+### Cache TTL (Time To Live)
+
+<ParamField path="CACHE_TTL" type="integer" default="0">
+  Cache time-to-live in seconds. When set to `0`, caching is completely disabled.
+  
+  **Default**: `0` (disabled)
+  
+  **Flag**: `--cache-ttl`
+  
+  **Recommended values**:
+  - `0`: Disabled (default, recommended for single Prometheus)
+  - `60`: 1 minute (minimal caching)
+  - `300`: 5 minutes (balanced)
+  - `600`: 10 minutes (aggressive caching)
+  
+  **Example**:
+  ```bash
+  # Disable cache (default)
+  export CACHE_TTL=0
+  
+  # Enable with 5-minute TTL
+  export CACHE_TTL=300
+  ```
+  
+  <Info>
+    When `CACHE_TTL=0`, metrics are fetched fresh from the Hetzner API on every scrape. The `storagebox_exporter_cache_misses_total` metric will increment on each scrape, and `storagebox_exporter_cache_hits_total` will remain at 0.
+  </Info>
+</ParamField>
+
+### Cache Maximum Size
+
+<ParamField path="CACHE_MAX_SIZE" type="integer" default="0">
+  Maximum cache size in bytes. When set to `0`, there is no size limit.
+  
+  **Default**: `0` (unlimited)
+  
+  **Flag**: `--cache-max-size`
+  
+  **Recommended values**:
+  - `0`: Unlimited (default)
+  - `1048576`: 1 MB (small cache)
+  - `5242880`: 5 MB (medium cache)
+  - `10485760`: 10 MB (large cache)
+  
+  **Example**:
+  ```bash
+  # Unlimited size (default)
+  export CACHE_MAX_SIZE=0
+  
+  # Limit to 5 MB
+  export CACHE_MAX_SIZE=5242880
+  ```
+  
+  <Note>
+    This setting only applies when `CACHE_TTL > 0`. The size limit prevents unbounded memory growth in long-running deployments.
+  </Note>
+</ParamField>
+
+### Cache Cleanup Interval
+
+<ParamField path="CACHE_CLEANUP_INTERVAL" type="integer" default="10">
+  Interval in seconds between cache cleanup operations that remove expired entries. When set to `0`, the default interval of 10 seconds is used.
+  
+  **Default**: `10` seconds
+  
+  **Flag**: `--cache-cleanup-interval`
+  
+  **Recommended values**:
+  - `0`: Use default (10 seconds)
+  - `10`: Default interval
+  - `30`: Less frequent cleanup (lower CPU overhead)
+  - `60`: Minimal cleanup (1 minute)
+  
+  **Example**:
+  ```bash
+  # Use default 10-second interval
+  export CACHE_CLEANUP_INTERVAL=0
+  
+  # Clean up every 30 seconds
+  export CACHE_CLEANUP_INTERVAL=30
+  ```
+  
+  <Tip>
+    Shorter intervals free memory faster but use slightly more CPU. Longer intervals reduce overhead but may retain expired data longer. The default 10 seconds works well for most use cases.
+  </Tip>
+</ParamField>
+
+### Cache Storage Type
+
+<ParamField path="CACHE_STORAGE_TYPE" type="string" default="memory">
+  Cache storage backend type. Currently only in-memory storage is supported.
+  
+  **Default**: `memory`
+  
+  **Flag**: `--cache-storage-type`
+  
+  **Valid values**: `memory` (Redis support planned for future releases)
+  
+  **Example**:
+  ```bash
+  # In-memory cache (currently the only option)
+  export CACHE_STORAGE_TYPE="memory"
+  ```
+</ParamField>
+
+## How Cache Works
+
+The cache implementation follows this behavior:
+
+<Steps>
+  <Step title="Cache Check">
+    When a scrape occurs, the exporter checks if cached data exists and is not expired.
+  </Step>
+  
+  <Step title="Cache Hit">
+    If valid cached data is found:
+    - Cached metrics are returned immediately
+    - No API call is made to Hetzner
+    - `storagebox_exporter_cache_hits_total` counter increments
+  </Step>
+  
+  <Step title="Cache Miss">
+    If no cache data exists or it has expired:
+    - API call is made to fetch fresh data from Hetzner
+    - New data is stored in cache with the configured TTL
+    - `storagebox_exporter_cache_misses_total` counter increments
+  </Step>
+  
+  <Step title="Periodic Cleanup">
+    Every `CACHE_CLEANUP_INTERVAL` seconds:
+    - Expired cache entries are removed
+    - Memory is freed for new data
+  </Step>
+</Steps>
+
+### Cache Lifecycle
+
+```mermaid
+graph TD
+    A[Prometheus Scrape] --> B{Cache Enabled?}
+    B -->|No TTL=0| C[Fetch from API]
+    B -->|Yes TTL>0| D{Valid Cache?}
+    D -->|Yes| E[Return Cached Data]
+    D -->|No/Expired| C
+    C --> F[Store in Cache]
+    F --> G[Return Fresh Data]
+    E --> H[Increment cache_hits]
+    G --> I[Increment cache_misses]
+```
+
+## Configuration Examples
+
+### Recommended: Cache Disabled (Default)
+
+For most deployments with a single Prometheus instance:
+
+```bash
+# Cache disabled - fetch fresh data on every scrape
+export CACHE_TTL=0
+```
+
+Corresponding Prometheus configuration:
+
+```yaml prometheus.yml
+scrape_configs:
+  - job_name: 'storagebox-exporter'
+    scrape_interval: 5m      # Control frequency here
+    scrape_timeout: 30s
+    static_configs:
+      - targets: ['localhost:9509']
+```
+
+<Tip>
+  This is the **recommended configuration** for most use cases. Control scraping frequency through Prometheus instead of caching.
+</Tip>
+
+### Minimal Caching
+
+For environments with occasional duplicate scrapes:
+
+```bash
+# Enable cache with 1-minute TTL
+export CACHE_TTL=60
+export CACHE_MAX_SIZE=1048576     # 1 MB limit
+export CACHE_CLEANUP_INTERVAL=30  # Clean up every 30 seconds
+export CACHE_STORAGE_TYPE="memory"
+```
+
+### Balanced Caching
+
+For multiple Prometheus instances with moderate scraping:
+
+```bash
+# 5-minute cache for balanced performance
+export CACHE_TTL=300
+export CACHE_MAX_SIZE=5242880      # 5 MB limit
+export CACHE_CLEANUP_INTERVAL=60   # Clean up every minute
+export CACHE_STORAGE_TYPE="memory"
+```
+
+### Aggressive Caching
+
+For high-frequency scraping or rate limit avoidance:
+
+```bash
+# 10-minute cache for maximum API call reduction
+export CACHE_TTL=600
+export CACHE_MAX_SIZE=10485760      # 10 MB limit
+export CACHE_CLEANUP_INTERVAL=120   # Clean up every 2 minutes
+export CACHE_STORAGE_TYPE="memory"
+```
+
+<Warning>
+  Aggressive caching means metrics can be up to 10 minutes stale. Ensure this staleness is acceptable for your monitoring needs.
+</Warning>
+
+### Development Configuration
+
+For local testing with minimal API calls:
+
+```bash
+# Long TTL to avoid repeated API calls during testing
+export CACHE_TTL=3600              # 1 hour
+export CACHE_MAX_SIZE=0            # Unlimited
+export CACHE_CLEANUP_INTERVAL=300  # Clean up every 5 minutes
+export CACHE_STORAGE_TYPE="memory"
+```
+
+## Docker Compose Examples
+
+### Cache Disabled (Default)
+
+```yaml docker-compose.yml
+version: '3.8'
+
+services:
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    ports:
+      - "9509:9509"
+    environment:
+      - HETZNER_TOKEN_FILE=/run/secrets/hetzner-token
+      # Cache disabled (default)
+      - CACHE_TTL=0
+    secrets:
+      - hetzner-token
+
+secrets:
+  hetzner-token:
+    file: ./secrets/hetzner-token.txt
+```
+
+### Cache Enabled
+
+```yaml docker-compose.yml
+version: '3.8'
+
+services:
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    ports:
+      - "9509:9509"
+    environment:
+      - HETZNER_TOKEN_FILE=/run/secrets/hetzner-token
+      # Enable cache with 5-minute TTL
+      - CACHE_TTL=300
+      - CACHE_MAX_SIZE=5242880
+      - CACHE_CLEANUP_INTERVAL=60
+      - CACHE_STORAGE_TYPE=memory
+    secrets:
+      - hetzner-token
+
+secrets:
+  hetzner-token:
+    file: ./secrets/hetzner-token.txt
+```
+
+## Monitoring Cache Performance
+
+The exporter exposes metrics to monitor cache effectiveness:
+
+### Cache Metrics
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `storagebox_exporter_cache_hits_total` | Counter | Total number of cache hits (0 when cache disabled) |
+| `storagebox_exporter_cache_misses_total` | Counter | Total number of cache misses (increments on every scrape when cache disabled) |
+
+### Calculating Cache Hit Rate
+
+Use this PromQL query to calculate cache hit rate:
+
+```promql
+rate(storagebox_exporter_cache_hits_total[5m]) / 
+(
+  rate(storagebox_exporter_cache_hits_total[5m]) + 
+  rate(storagebox_exporter_cache_misses_total[5m])
+)
+```
+
+**Interpreting results**:
+- `0.0` (0%): Cache disabled or ineffective
+- `0.5` (50%): Half of scrapes use cached data
+- `0.8` (80%): Most scrapes use cached data (good)
+- `1.0` (100%): All scrapes use cached data (may indicate TTL is too long)
+
+### Example Grafana Panel
+
+```json
+{
+  "expr": "rate(storagebox_exporter_cache_hits_total[5m]) / (rate(storagebox_exporter_cache_hits_total[5m]) + rate(storagebox_exporter_cache_misses_total[5m]))",
+  "legendFormat": "Cache Hit Rate",
+  "refId": "A"
+}
+```
+
+## Cache Behavior Details
+
+### Cache Disabled (TTL = 0)
+
+When `CACHE_TTL=0`:
+- Every scrape fetches fresh data from the Hetzner API
+- `storagebox_exporter_cache_hits_total` remains at `0`
+- `storagebox_exporter_cache_misses_total` increments on each scrape
+- No memory is used for caching
+- **This is the default and recommended configuration**
+
+### Cache Enabled (TTL > 0)
+
+When `CACHE_TTL > 0`:
+- First scrape: Cache miss → API call → store in cache
+- Subsequent scrapes within TTL: Cache hit → return cached data
+- After TTL expires: Cache miss → API call → refresh cache
+- Cleanup runs every `CACHE_CLEANUP_INTERVAL` seconds
+
+### Size Limit Behavior
+
+When `CACHE_MAX_SIZE > 0`:
+- Before storing data, the exporter checks if adding it would exceed the limit
+- If size limit is exceeded, data is **not** cached
+- Existing cache entries are retained
+- This prevents unbounded memory growth
+
+<Note>
+  For most deployments, cache size will be small (typically under 1 MB even for many storage boxes), so `CACHE_MAX_SIZE=0` (unlimited) is usually safe.
+</Note>
+
+## Prometheus Configuration
+
+When cache is disabled (recommended), control scraping frequency through Prometheus:
+
+```yaml prometheus.yml
+scrape_configs:
+  - job_name: 'hetzner-storagebox'
+    static_configs:
+      - targets: ['storagebox-exporter:9509']
+    
+    # Storage box metrics change infrequently
+    # Scraping every 5 minutes is usually sufficient
+    scrape_interval: 5m
+    
+    # Allow time for API calls to complete
+    scrape_timeout: 30s
+```
+
+**Recommended `scrape_interval` values**:
+- `1m`: High-frequency monitoring (may be excessive for storage boxes)
+- `5m`: Balanced (recommended for most use cases)
+- `15m`: Low-frequency (storage metrics change slowly)
+- `1h`: Minimal monitoring
+
+## Troubleshooting
+
+### Cache Not Working
+
+**Symptom**: `storagebox_exporter_cache_hits_total` is always 0
+
+**Possible causes**:
+1. Cache is disabled (`CACHE_TTL=0`)
+2. TTL is shorter than scrape interval
+3. Each scrape happens after TTL expires
+
+**Solution**:
+```bash
+# Verify cache is enabled
+echo $CACHE_TTL  # Should be > 0
+
+# Ensure TTL is longer than scrape interval
+# If scraping every 60s, TTL should be at least 120s
+export CACHE_TTL=120
+```
+
+### High Memory Usage
+
+**Symptom**: Exporter memory usage grows over time
+
+**Possible causes**:
+1. `CACHE_MAX_SIZE=0` (unlimited) with many storage boxes
+2. Cleanup interval too long
+
+**Solution**:
+```bash
+# Set a size limit
+export CACHE_MAX_SIZE=5242880  # 5 MB
+
+# Reduce cleanup interval
+export CACHE_CLEANUP_INTERVAL=30  # 30 seconds
+```
+
+### Stale Data
+
+**Symptom**: Metrics don't reflect recent changes
+
+**Cause**: Cache TTL is too long
+
+**Solution**:
+```bash
+# Reduce TTL
+export CACHE_TTL=60  # 1 minute instead of longer
+
+# Or disable cache entirely
+export CACHE_TTL=0
+```
+
+### Cache Misses on Every Scrape
+
+**Symptom**: High cache miss rate even with cache enabled
+
+**Possible causes**:
+1. TTL is shorter than scrape interval
+2. Multiple exporter instances with separate caches
+
+**Solution**:
+```bash
+# Ensure TTL > scrape_interval
+# If Prometheus scrapes every 60s:
+export CACHE_TTL=120  # 2x the scrape interval
+```
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Start Disabled" icon="circle-xmark">
+    Begin with cache disabled (`CACHE_TTL=0`) and only enable if you have a specific need.
+  </Card>
+  
+  <Card title="TTL vs Scrape Interval" icon="scale-balanced">
+    Set `CACHE_TTL` to at least 2x your Prometheus `scrape_interval` for effective caching.
+  </Card>
+  
+  <Card title="Monitor Hit Rate" icon="chart-line">
+    Track cache hit rate to ensure caching is providing value. Aim for >70% hit rate.
+  </Card>
+  
+  <Card title="Set Size Limits" icon="memory">
+    Use `CACHE_MAX_SIZE` in production to prevent unbounded memory growth.
+  </Card>
+  
+  <Card title="Balance Freshness" icon="arrows-rotate">
+    Storage box metrics change slowly. Even a 5-10 minute cache provides value without significant staleness.
+  </Card>
+  
+  <Card title="Document Your Choice" icon="file-lines">
+    Document why you enabled/disabled cache for future reference and team members.
+  </Card>
+</CardGroup>
+
+## Alternative: Prometheus Configuration
+
+Instead of using the exporter's cache, consider these Prometheus-based approaches:
+
+### Recording Rules
+
+Pre-calculate expensive queries:
+
+```yaml prometheus-rules.yml
+groups:
+  - name: storagebox
+    interval: 5m
+    rules:
+      - record: storagebox:disk_usage:percent
+        expr: |
+          100 * storagebox_disk_usage_bytes / storagebox_disk_quota_bytes
+```
+
+### Longer Scrape Intervals
+
+Reduce scraping frequency for slowly-changing metrics:
+
+```yaml prometheus.yml
+scrape_configs:
+  - job_name: 'storagebox-exporter'
+    scrape_interval: 15m     # Storage metrics change slowly
+    scrape_timeout: 30s
+    static_configs:
+      - targets: ['localhost:9509']
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Environment Variables" icon="list" href="/configuration/environment-variables">
+    View complete environment variable reference and configuration options.
+  </Card>
+  
+  <Card title="Authentication" icon="key" href="/configuration/authentication">
+    Learn about secure authentication configuration.
+  </Card>
+</CardGroup>

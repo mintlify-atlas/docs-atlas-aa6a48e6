@@ -1,0 +1,653 @@
+---
+title: Debugging Guide
+description: Comprehensive debugging steps for troubleshooting the Storage Box Exporter
+---
+
+This guide provides detailed debugging procedures to help diagnose and resolve issues with the Prometheus Storage Box Exporter.
+
+## Enable Debug Logging
+
+Debug logging provides detailed information about the exporter's operation, including API requests, responses, and internal state.
+
+### Set Log Level
+
+The exporter supports four log levels: `debug`, `info`, `warn`, and `error`.
+
+<CodeGroup>
+
+```bash Environment Variable
+export LOG_LEVEL="debug"
+./prometheus-storagebox-exporter
+```
+
+```bash Command-line Flag
+./prometheus-storagebox-exporter --log-level=debug
+```
+
+```bash Docker
+docker run -d \
+  -e LOG_LEVEL="debug" \
+  -e HETZNER_TOKEN="your-token" \
+  -p 9509:9509 \
+  ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+```
+
+```yaml Docker Compose
+services:
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    environment:
+      - LOG_LEVEL=debug
+      - HETZNER_TOKEN=${HETZNER_TOKEN}
+    ports:
+      - "9509:9509"
+```
+
+```yaml Kubernetes
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storagebox-exporter
+spec:
+  template:
+    spec:
+      containers:
+      - name: storagebox-exporter
+        env:
+        - name: LOG_LEVEL
+          value: "debug"
+        - name: HETZNER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: storagebox-exporter-secret
+              key: hetzner-token
+```
+
+</CodeGroup>
+
+### Understanding Log Levels
+
+| Level | Use Case | What You'll See |
+|-------|----------|----------------|
+| `debug` | Development, troubleshooting | All messages including detailed API calls, cache operations, and internal state |
+| `info` | Production (default) | Startup messages, configuration, successful operations |
+| `warn` | Production monitoring | Potential issues that don't prevent operation |
+| `error` | Critical issues only | Only errors that prevent proper operation |
+
+### Log Output Format
+
+Logs are output in **JSON format** for structured logging:
+
+```json
+{
+  "time": "2026-03-03T10:15:30Z",
+  "level": "INFO",
+  "msg": "Starting prometheus-storagebox-exporter",
+  "version": "v0.1.0",
+  "git_commit": "abc123",
+  "build_date": "2026-03-01",
+  "listen_address": ":9509",
+  "metrics_path": "/metrics",
+  "log_level": "info"
+}
+```
+
+## Health Check Endpoint
+
+The exporter provides a `/health` endpoint for health monitoring.
+
+### Check Exporter Health
+
+<CodeGroup>
+
+```bash cURL
+curl http://localhost:9509/health
+```
+
+```bash wget
+wget -qO- http://localhost:9509/health
+```
+
+```bash httpie
+http http://localhost:9509/health
+```
+
+</CodeGroup>
+
+**Expected Response:**
+```
+OK
+```
+
+**HTTP Status Code:**
+- `200 OK` - Exporter is healthy and ready to serve metrics
+
+### Kubernetes Health Checks
+
+The exporter is configured with liveness and readiness probes:
+
+```yaml
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 9509
+  initialDelaySeconds: 10
+  periodSeconds: 30
+
+readinessProbe:
+  httpGet:
+    path: /health
+    port: 9509
+  initialDelaySeconds: 5
+  periodSeconds: 10
+```
+
+**Check probe status:**
+```bash
+kubectl describe pod -n monitoring -l app=storagebox-exporter
+```
+
+## Verify Metrics Endpoint
+
+### Test Metrics Collection
+
+Test if the exporter can successfully collect and expose metrics:
+
+```bash
+curl http://localhost:9509/metrics
+```
+
+**What to look for:**
+
+1. **Exporter metadata:**
+   ```
+   # HELP storagebox_exporter_scrape_duration_seconds Duration of the scrape in seconds
+   # TYPE storagebox_exporter_scrape_duration_seconds gauge
+   storagebox_exporter_scrape_duration_seconds 0.245
+   ```
+
+2. **Storage box metrics:**
+   ```
+   storagebox_disk_usage_bytes{id="12345",name="backup-box",server="u123456.your-storagebox.de",location="hel1"} 5.36870912e+09
+   storagebox_disk_quota_bytes{id="12345",name="backup-box",server="u123456.your-storagebox.de",location="hel1"} 1.099511627776e+12
+   ```
+
+3. **Error counters:**
+   ```
+   storagebox_exporter_scrape_errors_total 0
+   storagebox_exporter_auth_errors_total 0
+   storagebox_exporter_rate_limit_errors_total 0
+   ```
+
+### Filter Specific Metrics
+
+<CodeGroup>
+
+```bash All storage box metrics
+curl -s http://localhost:9509/metrics | grep "^storagebox_"
+```
+
+```bash Only error metrics
+curl -s http://localhost:9509/metrics | grep "error"
+```
+
+```bash Disk usage metrics
+curl -s http://localhost:9509/metrics | grep "disk_usage"
+```
+
+```bash Cache metrics
+curl -s http://localhost:9509/metrics | grep "cache"
+```
+
+</CodeGroup>
+
+## Debug API Connection
+
+### Test Hetzner API Connectivity
+
+Verify you can reach the Hetzner Cloud API:
+
+```bash
+curl -I https://api.hetzner.cloud/v1/storage_boxes
+```
+
+**Expected response:**
+```
+HTTP/2 401
+content-type: application/json
+```
+
+<Note>
+  A `401 Unauthorized` is expected without a token - it confirms the API is reachable.
+</Note>
+
+### Test API with Your Token
+
+```bash
+curl -H "Authorization: Bearer YOUR_TOKEN_HERE" \
+  https://api.hetzner.cloud/v1/storage_boxes
+```
+
+**Successful response:**
+```json
+{
+  "storage_boxes": [
+    {
+      "id": 12345,
+      "name": "backup-box",
+      "server": "u123456.your-storagebox.de",
+      "status": "active",
+      ...
+    }
+  ]
+}
+```
+
+### Common API Error Responses
+
+| Status | Error Type | Meaning | See Counter Metric |
+|--------|-----------|---------|-------------------|
+| 401 | Unauthorized | Invalid or missing token | `storagebox_exporter_auth_errors_total` |
+| 403 | Forbidden | Insufficient permissions | `storagebox_exporter_auth_errors_total` |
+| 429 | Rate Limited | Too many requests | `storagebox_exporter_rate_limit_errors_total` |
+| 404 | Not Found | Resource doesn't exist | `storagebox_exporter_client_errors_total` |
+| 400 | Bad Request | Invalid request format | `storagebox_exporter_client_errors_total` |
+| 5xx | Server Error | Hetzner API issue | `storagebox_exporter_server_errors_total` |
+
+## Monitor Error Metrics
+
+The exporter tracks different error types as Prometheus counters.
+
+### Error Counter Metrics
+
+```promql
+# Total errors across all types
+storagebox_exporter_scrape_errors_total
+
+# Authentication/authorization errors (401, 403)
+storagebox_exporter_auth_errors_total
+
+# Rate limiting errors (429)
+storagebox_exporter_rate_limit_errors_total
+
+# Server errors (5xx)
+storagebox_exporter_server_errors_total
+
+# Client errors (400, 404)
+storagebox_exporter_client_errors_total
+
+# Network/connection errors
+storagebox_exporter_network_errors_total
+```
+
+### Query Error Rates in Prometheus
+
+```promql
+# Errors per minute
+rate(storagebox_exporter_scrape_errors_total[5m]) * 60
+
+# Error rate by type
+sum(rate(storagebox_exporter_auth_errors_total[5m])) * 60
+sum(rate(storagebox_exporter_rate_limit_errors_total[5m])) * 60
+sum(rate(storagebox_exporter_server_errors_total[5m])) * 60
+```
+
+### Check Errors via Metrics Endpoint
+
+```bash
+curl -s http://localhost:9509/metrics | grep "_errors_total"
+```
+
+**Healthy output (no errors):**
+```
+storagebox_exporter_scrape_errors_total 0
+storagebox_exporter_auth_errors_total 0
+storagebox_exporter_rate_limit_errors_total 0
+storagebox_exporter_server_errors_total 0
+storagebox_exporter_client_errors_total 0
+storagebox_exporter_network_errors_total 0
+```
+
+## Debugging Cache Issues
+
+### Check Cache Status
+
+Verify if caching is enabled and working:
+
+```bash
+curl -s http://localhost:9509/metrics | grep cache
+```
+
+**Cache disabled (default):**
+```
+storagebox_exporter_cache_hits_total 0
+storagebox_exporter_cache_misses_total 15
+```
+
+**Cache enabled and working:**
+```
+storagebox_exporter_cache_hits_total 45
+storagebox_exporter_cache_misses_total 3
+```
+
+### Calculate Cache Hit Ratio
+
+```promql
+# Cache hit percentage
+(
+  storagebox_exporter_cache_hits_total /
+  (storagebox_exporter_cache_hits_total + storagebox_exporter_cache_misses_total)
+) * 100
+```
+
+### Cache Configuration Verification
+
+```bash
+# Check environment variables
+env | grep CACHE
+```
+
+**Expected output when cache is enabled:**
+```
+CACHE_TTL=300
+CACHE_MAX_SIZE=5242880
+CACHE_CLEANUP_INTERVAL=60
+```
+
+## View Logs
+
+### Docker Logs
+
+<CodeGroup>
+
+```bash Follow logs (live)
+docker logs -f storagebox-exporter
+```
+
+```bash Last 100 lines
+docker logs --tail 100 storagebox-exporter
+```
+
+```bash With timestamps
+docker logs -t storagebox-exporter
+```
+
+```bash Since specific time
+docker logs --since 30m storagebox-exporter
+```
+
+</CodeGroup>
+
+### Kubernetes Logs
+
+<CodeGroup>
+
+```bash Current logs
+kubectl logs -n monitoring deployment/storagebox-exporter
+```
+
+```bash Follow logs (live)
+kubectl logs -n monitoring deployment/storagebox-exporter -f
+```
+
+```bash Previous container (after crash)
+kubectl logs -n monitoring deployment/storagebox-exporter --previous
+```
+
+```bash All pods in deployment
+kubectl logs -n monitoring -l app=storagebox-exporter --all-containers=true
+```
+
+</CodeGroup>
+
+### Systemd Logs
+
+```bash
+# Follow logs
+journalctl -u storagebox-exporter -f
+
+# Last 100 lines
+journalctl -u storagebox-exporter -n 100
+
+# Since specific time
+journalctl -u storagebox-exporter --since "30 minutes ago"
+
+# With full output (no truncation)
+journalctl -u storagebox-exporter -n 100 --no-pager
+```
+
+## Debugging Workflow
+
+Follow this systematic approach when troubleshooting:
+
+### 1. Verify Basic Connectivity
+
+```bash
+# Check exporter is running
+curl http://localhost:9509/health
+
+# Check metrics endpoint
+curl -s http://localhost:9509/metrics | head -20
+
+# Verify API connectivity
+curl -I https://api.hetzner.cloud/v1/storage_boxes
+```
+
+### 2. Enable Debug Logging
+
+```bash
+# Restart with debug logging
+export LOG_LEVEL="debug"
+docker restart storagebox-exporter
+
+# Watch logs
+docker logs -f storagebox-exporter
+```
+
+### 3. Check Error Metrics
+
+```bash
+# Look for any error counters
+curl -s http://localhost:9509/metrics | grep "_errors_total"
+
+# Check if errors are increasing
+watch -n 5 'curl -s http://localhost:9509/metrics | grep "_errors_total"'
+```
+
+### 4. Verify Configuration
+
+```bash
+# Check environment variables
+env | grep -E '(HETZNER|LOG_LEVEL|LISTEN|CACHE)'
+
+# Test API token manually
+curl -H "Authorization: Bearer $HETZNER_TOKEN" \
+  https://api.hetzner.cloud/v1/storage_boxes
+```
+
+### 5. Analyze Log Output
+
+Look for these key log entries:
+
+**Successful startup:**
+```json
+{"level":"INFO","msg":"Starting prometheus-storagebox-exporter"}
+```
+
+**API errors:**
+```json
+{
+  "level":"ERROR",
+  "msg":"Hetzner API error occurred",
+  "status_code":401,
+  "error_type":"Unauthorized",
+  "is_auth_error":true
+}
+```
+
+**Network errors:**
+```json
+{
+  "level":"ERROR",
+  "msg":"Network or system error occurred",
+  "error_type":"network",
+  "error":"context deadline exceeded"
+}
+```
+
+## Testing Commands Reference
+
+Quick reference for common debugging commands:
+
+### Health & Connectivity
+
+```bash
+# Exporter health
+curl http://localhost:9509/health
+
+# API connectivity
+curl -I https://api.hetzner.cloud/v1/storage_boxes
+
+# DNS resolution
+nslookup api.hetzner.cloud
+
+# Network connectivity
+ping -c 3 api.hetzner.cloud
+```
+
+### Metrics Inspection
+
+```bash
+# All metrics
+curl http://localhost:9509/metrics
+
+# Storage box metrics only
+curl -s http://localhost:9509/metrics | grep "^storagebox_"
+
+# Error counters
+curl -s http://localhost:9509/metrics | grep error
+
+# Scrape performance
+curl -s http://localhost:9509/metrics | grep scrape_duration
+```
+
+### Configuration Check
+
+```bash
+# Environment variables
+env | grep -E '(HETZNER|LOG|CACHE)'
+
+# Docker container config
+docker inspect storagebox-exporter | jq '.[0].Config.Env'
+
+# Kubernetes secret
+kubectl get secret -n monitoring storagebox-exporter-secret -o yaml
+```
+
+### Log Analysis
+
+```bash
+# Docker - recent errors
+docker logs --tail 50 storagebox-exporter | grep ERROR
+
+# Kubernetes - errors only
+kubectl logs -n monitoring deployment/storagebox-exporter | grep ERROR
+
+# Count error types
+docker logs storagebox-exporter | grep -c "auth_error"
+```
+
+## Performance Debugging
+
+### Monitor Scrape Duration
+
+Track how long it takes to collect metrics:
+
+```promql
+# Current scrape duration
+storagebox_exporter_scrape_duration_seconds
+
+# Average scrape time over 5 minutes
+avg_over_time(storagebox_exporter_scrape_duration_seconds[5m])
+
+# Maximum scrape time
+max_over_time(storagebox_exporter_scrape_duration_seconds[5m])
+```
+
+### Memory and CPU Usage
+
+<CodeGroup>
+
+```bash Docker
+docker stats storagebox-exporter --no-stream
+```
+
+```bash Kubernetes
+kubectl top pod -n monitoring -l app=storagebox-exporter
+```
+
+```bash System (via ps)
+ps aux | grep storagebox-exporter
+```
+
+</CodeGroup>
+
+**Expected resource usage:**
+- Memory: < 50MB
+- CPU: < 0.1 core (average)
+
+## Prometheus Scraping Debug
+
+### Check Prometheus Configuration
+
+```bash
+# View loaded config
+curl http://localhost:9090/api/v1/status/config
+
+# Validate config file
+promtool check config prometheus.yml
+```
+
+### View Scrape Targets
+
+Navigate to: `http://localhost:9090/targets`
+
+Look for:
+- **State:** Should be "UP"
+- **Last Scrape:** Recent timestamp
+- **Scrape Duration:** Typically < 1s
+- **Error:** Should be empty
+
+### Test Scrape Manually
+
+```bash
+# Simulate Prometheus scrape
+curl -s http://localhost:9509/metrics \
+  -H "Accept: text/plain" \
+  -w "\n\nScrape time: %{time_total}s\n"
+```
+
+## Need Additional Help?
+
+If you're still experiencing issues after following this guide:
+
+1. **Gather diagnostic information:**
+   - Exporter version: `./prometheus-storagebox-exporter --version`
+   - Debug logs from the last 30 minutes
+   - Output from `/metrics` endpoint
+   - Error counter values
+
+2. **Check existing issues:**
+   - Search [GitHub Issues](https://github.com/crstian19/prometheus-storagebox-exporter/issues)
+   - Look for similar problems and solutions
+
+3. **Open a new issue:**
+   - Include version information
+   - Provide relevant log excerpts (with sensitive data removed)
+   - Describe steps to reproduce
+   - Share configuration (sanitized)
+
+4. **Community resources:**
+   - Hetzner API documentation
+   - Prometheus troubleshooting guides
+   - Grafana documentation

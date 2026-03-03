@@ -1,0 +1,660 @@
+---
+title: Alerting
+description: Configure alerts for Hetzner Storage Box monitoring with Prometheus and Alertmanager
+icon: bell
+---
+
+Set up proactive alerting for your Hetzner Storage Boxes to get notified of critical events like high disk usage, disabled access methods, or exporter failures.
+
+## Alert Rules Overview
+
+Alert rules should cover:
+
+<CardGroup cols={2}>
+  <Card title="Capacity Planning" icon="chart-line">
+    Disk usage warnings before you run out of space
+  </Card>
+  <Card title="Access Monitoring" icon="shield">
+    Unexpected changes to SSH, Samba, or WebDAV access
+  </Card>
+  <Card title="Configuration Drift" icon="gear">
+    Disabled snapshot plans or delete protection
+  </Card>
+  <Card title="Exporter Health" icon="heartbeat">
+    Scrape failures and exporter downtime
+  </Card>
+</CardGroup>
+
+## Prometheus Alert Rules
+
+Create a `storage_box_alerts.yml` file with recommended alert rules:
+
+### Capacity Alerts
+
+<AccordionGroup>
+  <Accordion title="High Disk Usage Warning">
+    Alert when disk usage exceeds 80%:
+
+    ```yaml
+    groups:
+      - name: storage_box_capacity
+        interval: 5m
+        rules:
+          - alert: StorageBoxHighUsage
+            expr: |
+              (storagebox_disk_usage_bytes / storagebox_disk_quota_bytes) * 100 > 80
+            for: 15m
+            labels:
+              severity: warning
+              component: storage
+            annotations:
+              summary: "Storage Box {{ $labels.name }} high usage"
+              description: "Storage Box {{ $labels.name }} is {{ $value | humanizePercentage }} full ({{ $labels.server }}, {{ $labels.location }})"
+              dashboard: "https://grafana.example.com/d/storagebox"
+    ```
+
+    **Configuration:**
+    - **Threshold:** 80% (adjust based on your needs)
+    - **Duration:** 15m (prevents flapping)
+    - **Severity:** warning (escalate at 90%)
+  </Accordion>
+
+  <Accordion title="Critical Disk Usage Alert">
+    Alert when disk usage exceeds 90%:
+
+    ```yaml
+          - alert: StorageBoxCriticalUsage
+            expr: |
+              (storagebox_disk_usage_bytes / storagebox_disk_quota_bytes) * 100 > 90
+            for: 5m
+            labels:
+              severity: critical
+              component: storage
+            annotations:
+              summary: "Storage Box {{ $labels.name }} critically full"
+              description: "URGENT: Storage Box {{ $labels.name }} is {{ $value | humanizePercentage }} full. Only {{ humanize ((storagebox_disk_quota_bytes - storagebox_disk_usage_bytes) / 1024 / 1024 / 1024) }}GB remaining."
+              action: "Review and delete old data or snapshots immediately"
+    ```
+
+    **Configuration:**
+    - **Threshold:** 90%
+    - **Duration:** 5m (faster alerting for critical)
+    - **Severity:** critical (requires immediate action)
+  </Accordion>
+
+  <Accordion title="Rapid Storage Growth">
+    Alert on unusual storage growth rates:
+
+    ```yaml
+          - alert: StorageBoxRapidGrowth
+            expr: |
+              rate(storagebox_disk_usage_bytes[1h]) * 86400 > 10737418240
+            for: 30m
+            labels:
+              severity: warning
+              component: storage
+            annotations:
+              summary: "Storage Box {{ $labels.name }} growing rapidly"
+              description: "Storage Box {{ $labels.name }} is growing at {{ humanize ($value / 1024 / 1024 / 1024) }}GB/day"
+              action: "Investigate unexpected data growth"
+    ```
+
+    **Configuration:**
+    - **Threshold:** 10GB/day growth (adjust for your usage)
+    - **Duration:** 30m
+    - **Use case:** Detect backup failures or runaway processes
+  </Accordion>
+
+  <Accordion title="Storage Will Fill Soon">
+    Predict when storage will be full:
+
+    ```yaml
+          - alert: StorageBoxFillingUp
+            expr: |
+              predict_linear(storagebox_disk_usage_bytes[7d], 14 * 86400) > storagebox_disk_quota_bytes
+            for: 1h
+            labels:
+              severity: warning
+              component: storage
+            annotations:
+              summary: "Storage Box {{ $labels.name }} will fill in 14 days"
+              description: "Based on 7-day trend, Storage Box {{ $labels.name }} will reach quota in approximately 14 days"
+              action: "Plan capacity expansion or data cleanup"
+    ```
+
+    **Configuration:**
+    - **Prediction:** 14 days ahead based on 7-day trend
+    - **Duration:** 1h (stable prediction)
+    - **Use case:** Proactive capacity planning
+  </Accordion>
+</AccordionGroup>
+
+### Access & Configuration Alerts
+
+<AccordionGroup>
+  <Accordion title="SSH Access Disabled">
+    Alert when SSH access is unexpectedly disabled:
+
+    ```yaml
+      - name: storage_box_access
+        interval: 5m
+        rules:
+          - alert: StorageBoxSSHDisabled
+            expr: |
+              storagebox_access_ssh_enabled == 0
+            for: 10m
+            labels:
+              severity: warning
+              component: access
+            annotations:
+              summary: "SSH access disabled on {{ $labels.name }}"
+              description: "SSH/SFTP access is disabled on Storage Box {{ $labels.name }}. Backups may fail."
+              action: "Verify if this change was intentional"
+    ```
+
+    **Use case:** Detect accidental access method disabling
+  </Accordion>
+
+  <Accordion title="Multiple Access Methods Disabled">
+    Alert when multiple access methods are disabled:
+
+    ```yaml
+          - alert: StorageBoxNoAccess
+            expr: |
+              (storagebox_access_ssh_enabled + 
+               storagebox_access_samba_enabled + 
+               storagebox_access_webdav_enabled) == 0
+            for: 5m
+            labels:
+              severity: critical
+              component: access
+            annotations:
+              summary: "All access methods disabled on {{ $labels.name }}"
+              description: "Storage Box {{ $labels.name }} has all access methods (SSH, Samba, WebDAV) disabled"
+              action: "Enable at least one access method immediately"
+    ```
+
+    **Use case:** Prevent complete lockout
+  </Accordion>
+
+  <Accordion title="Snapshot Plan Disabled">
+    Alert when automatic snapshots are disabled:
+
+    ```yaml
+          - alert: StorageBoxSnapshotPlanDisabled
+            expr: |
+              storagebox_snapshot_plan_enabled == 0
+            for: 1h
+            labels:
+              severity: info
+              component: configuration
+            annotations:
+              summary: "Snapshot plan disabled on {{ $labels.name }}"
+              description: "Automatic snapshots are not configured for Storage Box {{ $labels.name }}"
+              action: "Consider enabling automatic snapshots for data protection"
+    ```
+
+    **Use case:** Ensure backup strategies are active
+  </Accordion>
+
+  <Accordion title="Delete Protection Disabled">
+    Alert when delete protection is removed:
+
+    ```yaml
+          - alert: StorageBoxDeleteProtectionDisabled
+            expr: |
+              storagebox_protection_delete == 0
+            for: 15m
+            labels:
+              severity: warning
+              component: configuration
+            annotations:
+              summary: "Delete protection disabled on {{ $labels.name }}"
+              description: "Storage Box {{ $labels.name }} can now be deleted. Ensure this is intentional."
+              action: "Re-enable delete protection if this was unintentional"
+    ```
+
+    **Use case:** Prevent accidental deletions
+  </Accordion>
+</AccordionGroup>
+
+### Snapshot Alerts
+
+<AccordionGroup>
+  <Accordion title="High Snapshot Overhead">
+    Alert when snapshots consume excessive space:
+
+    ```yaml
+      - name: storage_box_snapshots
+        interval: 5m
+        rules:
+          - alert: StorageBoxHighSnapshotOverhead
+            expr: |
+              (storagebox_disk_usage_snapshots_bytes / 
+               storagebox_disk_usage_data_bytes) > 0.5
+            for: 2h
+            labels:
+              severity: info
+              component: snapshots
+            annotations:
+              summary: "High snapshot overhead on {{ $labels.name }}"
+              description: "Snapshots on {{ $labels.name }} use {{ $value | humanizePercentage }} of data size ({{ humanize (storagebox_disk_usage_snapshots_bytes / 1024 / 1024 / 1024) }}GB)"
+              action: "Review and cleanup old snapshots if needed"
+    ```
+
+    **Configuration:**
+    - **Threshold:** Snapshots > 50% of data size
+    - **Duration:** 2h (normal for backup rotation)
+    - **Use case:** Identify excessive snapshot retention
+  </Accordion>
+
+  <Accordion title="Snapshot Growth Rate">
+    Alert on unusual snapshot growth:
+
+    ```yaml
+          - alert: StorageBoxSnapshotGrowth
+            expr: |
+              rate(storagebox_disk_usage_snapshots_bytes[6h]) * 86400 > 5368709120
+            for: 1h
+            labels:
+              severity: info
+              component: snapshots
+            annotations:
+              summary: "Rapid snapshot growth on {{ $labels.name }}"
+              description: "Snapshots growing at {{ humanize ($value / 1024 / 1024 / 1024) }}GB/day on {{ $labels.name }}"
+              action: "Verify snapshot schedule configuration"
+    ```
+
+    **Configuration:**
+    - **Threshold:** 5GB/day snapshot growth
+    - **Use case:** Detect misconfigured snapshot schedules
+  </Accordion>
+</AccordionGroup>
+
+### Exporter Health Alerts
+
+<AccordionGroup>
+  <Accordion title="Exporter Down">
+    Alert when the exporter stops responding:
+
+    ```yaml
+      - name: storage_box_exporter
+        interval: 1m
+        rules:
+          - alert: StorageBoxExporterDown
+            expr: |
+              up{job="hetzner-storagebox"} == 0
+            for: 5m
+            labels:
+              severity: critical
+              component: exporter
+            annotations:
+              summary: "Storage Box Exporter is down"
+              description: "The Storage Box Exporter has been down for more than 5 minutes on {{ $labels.instance }}"
+              action: "Check exporter logs and restart if necessary"
+    ```
+
+    **Use case:** Ensure monitoring continuity
+  </Accordion>
+
+  <Accordion title="High Scrape Errors">
+    Alert on repeated scrape failures:
+
+    ```yaml
+          - alert: StorageBoxExporterErrors
+            expr: |
+              rate(storagebox_exporter_scrape_errors_total[5m]) > 0
+            for: 15m
+            labels:
+              severity: warning
+              component: exporter
+            annotations:
+              summary: "Storage Box Exporter has scrape errors"
+              description: "Exporter on {{ $labels.instance }} is experiencing scrape errors ({{ $value | humanize }}/sec)"
+              action: "Check Hetzner API token and network connectivity"
+    ```
+
+    **Use case:** Detect API authentication or connectivity issues
+  </Accordion>
+
+  <Accordion title="Slow Scrape Duration">
+    Alert on slow API responses:
+
+    ```yaml
+          - alert: StorageBoxExporterSlowScrape
+            expr: |
+              storagebox_exporter_scrape_duration_seconds > 30
+            for: 10m
+            labels:
+              severity: warning
+              component: exporter
+            annotations:
+              summary: "Storage Box Exporter scrapes are slow"
+              description: "Scrapes taking {{ $value | humanizeDuration }} on {{ $labels.instance }}"
+              action: "Investigate Hetzner API performance or network latency"
+    ```
+
+    **Configuration:**
+    - **Threshold:** 30 seconds (adjust for your environment)
+    - **Use case:** Detect API performance degradation
+  </Accordion>
+</AccordionGroup>
+
+## Prometheus Configuration
+
+Add the alert rules to your Prometheus configuration:
+
+<Steps>
+  <Step title="Create the alerts file">
+    ```bash
+    mkdir -p /etc/prometheus/rules
+    cat > /etc/prometheus/rules/storage_box_alerts.yml <<'EOF'
+    # Your alert rules here
+    EOF
+    ```
+  </Step>
+
+  <Step title="Update prometheus.yml">
+    ```yaml
+    # prometheus.yml
+    global:
+      scrape_interval: 60s
+      evaluation_interval: 15s
+
+    # Alert rules configuration
+    rule_files:
+      - "rules/storage_box_alerts.yml"
+
+    # Alertmanager configuration
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets:
+                - alertmanager:9093
+
+    scrape_configs:
+      - job_name: 'hetzner-storagebox'
+        static_configs:
+          - targets: ['storagebox-exporter:9509']
+        scrape_interval: 60s
+        scrape_timeout: 30s
+    ```
+  </Step>
+
+  <Step title="Reload Prometheus configuration">
+    ```bash
+    # Using Docker
+    docker exec prometheus kill -HUP 1
+
+    # Using systemd
+    systemctl reload prometheus
+
+    # Or via API
+    curl -X POST http://localhost:9090/-/reload
+    ```
+  </Step>
+
+  <Step title="Verify alerts are loaded">
+    Check http://localhost:9090/alerts to see your configured alerts.
+  </Step>
+</Steps>
+
+## Alertmanager Configuration
+
+Configure Alertmanager to route and notify:
+
+### Basic Configuration
+
+```yaml
+# alertmanager.yml
+global:
+  resolve_timeout: 5m
+
+# Alert routing
+route:
+  group_by: ['alertname', 'cluster', 'severity']
+  group_wait: 10s
+  group_interval: 10s
+  repeat_interval: 12h
+  receiver: 'default'
+  
+  routes:
+    # Critical alerts go to PagerDuty/on-call
+    - match:
+        severity: critical
+      receiver: 'pagerduty'
+      continue: true
+    
+    # Warnings go to Slack
+    - match:
+        severity: warning
+      receiver: 'slack-warnings'
+    
+    # Info alerts go to email
+    - match:
+        severity: info
+      receiver: 'email'
+
+receivers:
+  - name: 'default'
+    webhook_configs:
+      - url: 'http://webhook.example.com/alerts'
+
+inhibit_rules:
+  # Don't alert on usage if exporter is down
+  - source_match:
+      alertname: 'StorageBoxExporterDown'
+    target_match:
+      component: 'storage'
+    equal: ['instance']
+```
+
+### Notification Channels
+
+<AccordionGroup>
+  <Accordion title="Slack Notifications">
+    ```yaml
+    receivers:
+      - name: 'slack-warnings'
+        slack_configs:
+          - api_url: 'https://hooks.slack.com/services/YOUR/WEBHOOK/URL'
+            channel: '#storage-alerts'
+            title: 'Storage Box Alert: {{ .GroupLabels.alertname }}'
+            text: |
+              {{ range .Alerts }}
+              *Summary:* {{ .Annotations.summary }}
+              *Description:* {{ .Annotations.description }}
+              *Severity:* {{ .Labels.severity }}
+              {{ if .Annotations.action }}*Action:* {{ .Annotations.action }}{{ end }}
+              {{ if .Annotations.dashboard }}*Dashboard:* {{ .Annotations.dashboard }}{{ end }}
+              {{ end }}
+            send_resolved: true
+    ```
+  </Accordion>
+
+  <Accordion title="Email Notifications">
+    ```yaml
+    receivers:
+      - name: 'email'
+        email_configs:
+          - to: 'ops-team@example.com'
+            from: 'alertmanager@example.com'
+            smarthost: 'smtp.example.com:587'
+            auth_username: 'alertmanager@example.com'
+            auth_password: 'your-password'
+            headers:
+              Subject: '[{{ .Status }}] Storage Box: {{ .GroupLabels.alertname }}'
+            html: |
+              <h3>{{ .GroupLabels.alertname }}</h3>
+              {{ range .Alerts }}
+              <p><b>Summary:</b> {{ .Annotations.summary }}</p>
+              <p><b>Description:</b> {{ .Annotations.description }}</p>
+              <p><b>Severity:</b> {{ .Labels.severity }}</p>
+              {{ if .Annotations.action }}<p><b>Action:</b> {{ .Annotations.action }}</p>{{ end }}
+              {{ end }}
+    ```
+  </Accordion>
+
+  <Accordion title="PagerDuty Integration">
+    ```yaml
+    receivers:
+      - name: 'pagerduty'
+        pagerduty_configs:
+          - service_key: 'your-pagerduty-service-key'
+            description: '{{ .GroupLabels.alertname }}: {{ .CommonAnnotations.summary }}'
+            details:
+              description: '{{ .CommonAnnotations.description }}'
+              severity: '{{ .CommonLabels.severity }}'
+              action: '{{ .CommonAnnotations.action }}'
+    ```
+  </Accordion>
+
+  <Accordion title="Microsoft Teams">
+    ```yaml
+    receivers:
+      - name: 'teams'
+        webhook_configs:
+          - url: 'https://outlook.office.com/webhook/YOUR-WEBHOOK-URL'
+            send_resolved: true
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Testing Alerts
+
+<Steps>
+  <Step title="Validate alert syntax">
+    ```bash
+    promtool check rules /etc/prometheus/rules/storage_box_alerts.yml
+    ```
+  </Step>
+
+  <Step title="Test specific alert">
+    Temporarily lower thresholds to trigger alerts:
+    
+    ```yaml
+    # Test high usage alert
+    - alert: StorageBoxHighUsage
+      expr: |
+        (storagebox_disk_usage_bytes / storagebox_disk_quota_bytes) * 100 > 10  # Lowered from 80
+      for: 1m  # Reduced from 15m
+    ```
+  </Step>
+
+  <Step title="Check pending/firing alerts">
+    Visit http://localhost:9090/alerts to see alert states:
+    - **Inactive:** Condition not met
+    - **Pending:** Condition met, waiting for duration
+    - **Firing:** Alert sent to Alertmanager
+  </Step>
+
+  <Step title="Verify Alertmanager received alert">
+    Check http://localhost:9093/#/alerts to see alerts in Alertmanager.
+  </Step>
+
+  <Step title="Test notification delivery">
+    Use Alertmanager's amtool:
+    
+    ```bash
+    amtool alert add --alertmanager.url=http://localhost:9093 \
+      alertname="TestAlert" \
+      severity="warning" \
+      summary="Test alert for Storage Box"
+    ```
+  </Step>
+</Steps>
+
+## Alert Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Set Appropriate Thresholds" icon="slider">
+    - 80% warning, 90% critical for disk usage
+    - Consider your growth rate when setting thresholds
+    - Adjust based on historical data
+  </Card>
+  
+  <Card title="Use 'for' Duration" icon="clock">
+    - Prevents alert flapping from temporary spikes
+    - 5-15 minutes for most alerts
+    - Shorter for critical alerts
+  </Card>
+  
+  <Card title="Include Actionable Information" icon="list-check">
+    - What is wrong (summary)
+    - Why it matters (description)
+    - What to do (action)
+    - Where to look (dashboard link)
+  </Card>
+  
+  <Card title="Group Related Alerts" icon="layer-group">
+    - Group by severity for routing
+    - Group by component for clarity
+    - Use inhibit rules to reduce noise
+  </Card>
+</CardGroup>
+
+## Docker Compose Example
+
+Complete monitoring stack with alerting:
+
+```yaml
+version: '3.8'
+
+services:
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    environment:
+      - HETZNER_TOKEN=${HETZNER_TOKEN}
+    ports:
+      - "9509:9509"
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+
+  alertmanager:
+    image: prom/alertmanager:latest
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    ports:
+      - "9093:9093"
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - ./grafana-provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+
+volumes:
+  prometheus-data:
+  alertmanager-data:
+  grafana-data:
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="View Dashboard" icon="chart-line" href="/monitoring/grafana-dashboard">
+    Set up the included Grafana dashboard
+  </Card>
+  <Card title="Explore Metrics" icon="database" href="/metrics/overview">
+    Learn about all available metrics
+  </Card>
+</CardGroup>

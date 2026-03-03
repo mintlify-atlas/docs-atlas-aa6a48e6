@@ -1,0 +1,392 @@
+---
+title: 'Docker Compose Deployment'
+description: 'Deploy the Storage Box Exporter using Docker Compose with Prometheus and Grafana'
+icon: 'docker'
+---
+
+## Overview
+
+Docker Compose provides the easiest way to deploy the Storage Box Exporter along with a complete monitoring stack including Prometheus and Grafana.
+
+## Prerequisites
+
+- Docker Engine 20.10+ installed
+- Docker Compose v2.0+ installed
+- Hetzner API token with read permissions
+- At least 512MB available RAM
+
+## Quick Start
+
+<Steps>
+  <Step title="Create project directory">
+    ```bash
+    mkdir storagebox-monitoring
+    cd storagebox-monitoring
+    ```
+  </Step>
+
+  <Step title="Create environment file">
+    Create a `.env` file with your Hetzner API token:
+    ```bash
+    echo "HETZNER_TOKEN=your-api-token-here" > .env
+    ```
+
+    <Warning>
+      Never commit the `.env` file to version control. Add it to `.gitignore`.
+    </Warning>
+  </Step>
+
+  <Step title="Create docker-compose.yml">
+    Download or create the configuration file (see examples below)
+  </Step>
+
+  <Step title="Start the stack">
+    ```bash
+    docker-compose up -d
+    ```
+  </Step>
+
+  <Step title="Verify deployment">
+    Check that all services are running:
+    ```bash
+    docker-compose ps
+    ```
+
+    Access the services:
+    - Exporter metrics: http://localhost:9509/metrics
+    - Prometheus: http://localhost:9090
+    - Grafana: http://localhost:3000 (admin/admin)
+  </Step>
+</Steps>
+
+## Configuration Examples
+
+<CodeGroup>
+```yaml Exporter Only
+version: '3.8'
+
+services:
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    container_name: storagebox-exporter
+    restart: unless-stopped
+    ports:
+      - "9509:9509"
+    environment:
+      - HETZNER_TOKEN=${HETZNER_TOKEN}
+      - LISTEN_ADDRESS=:9509
+      - METRICS_PATH=/metrics
+      - LOG_LEVEL=info
+    healthcheck:
+      test: ["CMD", "/prometheus-storagebox-exporter", "--version"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - monitoring
+
+networks:
+  monitoring:
+    driver: bridge
+```
+
+```yaml Full Stack (Recommended)
+services:
+  # Storage Box Exporter
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    container_name: storagebox-exporter
+    restart: unless-stopped
+    ports:
+      - "9509:9509"
+    environment:
+      - HETZNER_TOKEN=${HETZNER_TOKEN}
+    networks:
+      - monitoring
+
+  # Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    networks:
+      - monitoring
+    depends_on:
+      - storagebox-exporter
+
+  # Grafana
+  grafana:
+    image: grafana/grafana:12.3.1
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana-provisioning:/etc/grafana/provisioning:ro
+    networks:
+      - monitoring
+    depends_on:
+      - prometheus
+
+networks:
+  monitoring:
+    driver: bridge
+
+volumes:
+  prometheus-data:
+  grafana-data:
+```
+
+```yaml With Cache Enabled
+version: '3.8'
+
+services:
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    container_name: storagebox-exporter
+    restart: unless-stopped
+    ports:
+      - "9509:9509"
+    environment:
+      - HETZNER_TOKEN=${HETZNER_TOKEN}
+      - LOG_LEVEL=info
+      # Cache configuration (optional)
+      - CACHE_TTL=60
+      - CACHE_MAX_SIZE=1048576
+      - CACHE_CLEANUP_INTERVAL=30
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9509/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - monitoring
+
+networks:
+  monitoring:
+    driver: bridge
+```
+
+```yaml With Token File
+version: '3.8'
+
+services:
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    container_name: storagebox-exporter
+    restart: unless-stopped
+    ports:
+      - "9509:9509"
+    environment:
+      - HETZNER_TOKEN_FILE=/run/secrets/hetzner-token
+    volumes:
+      - /run/secrets/hetzner-token:/run/secrets/hetzner-token:ro
+    networks:
+      - monitoring
+
+networks:
+  monitoring:
+    driver: bridge
+```
+</CodeGroup>
+
+## Environment Variables
+
+Configure the exporter using these environment variables:
+
+| Variable | Default | Required | Description |
+|----------|---------|----------|-------------|
+| `HETZNER_TOKEN` | - | Yes* | Hetzner API token |
+| `HETZNER_TOKEN_FILE` | - | Yes* | Path to token file |
+| `LISTEN_ADDRESS` | `:9509` | No | Listen address |
+| `METRICS_PATH` | `/metrics` | No | Metrics endpoint path |
+| `LOG_LEVEL` | `info` | No | Log level (debug/info/warn/error) |
+| `CACHE_TTL` | `0` | No | Cache TTL in seconds (0=disabled) |
+| `CACHE_MAX_SIZE` | `0` | No | Max cache size in bytes |
+| `CACHE_CLEANUP_INTERVAL` | `0` | No | Cleanup interval in seconds |
+
+<Warning>
+  You must specify either `HETZNER_TOKEN` or `HETZNER_TOKEN_FILE`, but not both.
+</Warning>
+
+## Health Checks
+
+The exporter supports health check endpoints:
+
+```yaml
+healthcheck:
+  test: ["CMD", "/prometheus-storagebox-exporter", "--version"]
+  interval: 30s
+  timeout: 10s
+  retries: 3
+  start_period: 10s
+```
+
+Alternatively, use the HTTP health endpoint:
+
+```yaml
+healthcheck:
+  test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9509/health"]
+  interval: 30s
+  timeout: 10s
+  retries: 3
+```
+
+## Managing the Stack
+
+### Start Services
+
+```bash
+# Start all services in background
+docker-compose up -d
+
+# Start and view logs
+docker-compose up
+
+# Start specific service
+docker-compose up -d storagebox-exporter
+```
+
+### View Logs
+
+```bash
+# All services
+docker-compose logs -f
+
+# Specific service
+docker-compose logs -f storagebox-exporter
+
+# Last 100 lines
+docker-compose logs --tail=100 storagebox-exporter
+```
+
+### Stop Services
+
+```bash
+# Stop all services
+docker-compose down
+
+# Stop and remove volumes
+docker-compose down -v
+
+# Stop specific service
+docker-compose stop storagebox-exporter
+```
+
+### Update Images
+
+```bash
+# Pull latest images
+docker-compose pull
+
+# Recreate containers with new images
+docker-compose up -d
+```
+
+## Troubleshooting
+
+### Check Service Status
+
+```bash
+# View running containers
+docker-compose ps
+
+# Check service health
+docker inspect storagebox-exporter | grep Health -A 10
+```
+
+### Common Issues
+
+<AccordionGroup>
+  <Accordion title="Exporter fails to start">
+    Check that the `HETZNER_TOKEN` is set correctly:
+    ```bash
+    docker-compose logs storagebox-exporter
+    ```
+
+    Verify the token is valid:
+    ```bash
+    docker-compose exec storagebox-exporter env | grep HETZNER
+    ```
+  </Accordion>
+
+  <Accordion title="Cannot access metrics endpoint">
+    Verify the port is exposed:
+    ```bash
+    docker-compose port storagebox-exporter 9509
+    ```
+
+    Test connectivity:
+    ```bash
+    curl http://localhost:9509/metrics
+    ```
+  </Accordion>
+
+  <Accordion title="Prometheus not scraping metrics">
+    Check Prometheus configuration:
+    ```bash
+    docker-compose exec prometheus cat /etc/prometheus/prometheus.yml
+    ```
+
+    Verify network connectivity:
+    ```bash
+    docker-compose exec prometheus wget -O- http://storagebox-exporter:9509/metrics
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Production Recommendations
+
+<CardGroup cols={2}>
+  <Card title="Use Secrets" icon="key">
+    Store the API token in Docker secrets or use `HETZNER_TOKEN_FILE` instead of environment variables.
+  </Card>
+
+  <Card title="Set Resource Limits" icon="gauge">
+    Add memory and CPU limits to prevent resource exhaustion:
+    ```yaml
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          cpus: '0.1'
+    ```
+  </Card>
+
+  <Card title="Enable Monitoring" icon="chart-line">
+    Monitor the exporter itself using the `/health` endpoint and exporter metrics.
+  </Card>
+
+  <Card title="Backup Volumes" icon="hard-drive">
+    Regularly backup Prometheus and Grafana data volumes to prevent data loss.
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Prometheus Configuration" icon="chart-mixed" href="/deployment/prometheus-config">
+    Configure Prometheus scraping and alerting rules
+  </Card>
+
+  <Card title="Grafana Dashboard" icon="chart-line" href="/monitoring/grafana-dashboard">
+    Import and customize the Grafana dashboard
+  </Card>
+</CardGroup>

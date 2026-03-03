@@ -1,0 +1,172 @@
+---
+title: Metrics Overview
+description: Complete reference of all metrics exposed by the Prometheus Storage Box Exporter
+---
+
+The Prometheus Storage Box Exporter exposes 20+ metrics organized into four main categories:
+
+## Metric Categories
+
+<CardGroup cols={2}>
+  <Card title="Storage Metrics" icon="database" href="/metrics/storage">
+    Disk quota, usage, and storage statistics
+  </Card>
+  <Card title="Access Settings" icon="lock" href="/metrics/access-settings">
+    Protocol access and reachability status
+  </Card>
+  <Card title="Protection & Snapshots" icon="shield" href="/metrics/protection">
+    Delete protection and snapshot configuration
+  </Card>
+  <Card title="Exporter Metrics" icon="chart-line" href="/metrics/exporter">
+    Scrape performance, errors, and cache statistics
+  </Card>
+</CardGroup>
+
+## Metric Types
+
+The exporter uses three Prometheus metric types:
+
+### Gauge
+
+Represents a value that can arbitrarily go up or down. Most metrics are Gauges:
+- Storage usage and quota
+- Binary status values (1=enabled, 0=disabled)
+- Timestamps
+- Scrape duration
+
+### Counter
+
+Monotonically increasing values that only go up:
+- Total scrape errors
+- Cache hits and misses
+- Error type counters
+
+### Info
+
+Label-only metric with value always set to 1:
+- `storagebox_info` - Exposes storage box metadata
+
+## Common Labels
+
+Most metrics include these labels for filtering and grouping:
+
+<ResponseField name="id" type="string">
+  Storage box ID (numeric string)
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  Storage box name as configured in Hetzner
+</ResponseField>
+
+<ResponseField name="server" type="string">
+  Server hostname where the storage box is located
+</ResponseField>
+
+<ResponseField name="location" type="string">
+  Datacenter location (e.g., "FSN1-DC5", "HEL1-DC2")
+</ResponseField>
+
+## Metric Naming Convention
+
+All metrics follow the naming pattern:
+
+```
+storagebox_<category>_<name>[_<unit>]
+```
+
+- **Prefix**: `storagebox_` for storage box metrics, `storagebox_exporter_` for exporter internals
+- **Category**: `disk`, `access`, `snapshot`, `protection`, `exporter`
+- **Unit suffix**: `_bytes` for sizes, `_seconds` for time, `_total` for counters, `_timestamp` for Unix timestamps
+
+## Quick Reference
+
+### Storage Metrics (4)
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `storagebox_disk_quota_bytes` | Gauge | Total allocated diskspace |
+| `storagebox_disk_usage_bytes` | Gauge | Total used diskspace |
+| `storagebox_disk_usage_data_bytes` | Gauge | Diskspace used by files |
+| `storagebox_disk_usage_snapshots_bytes` | Gauge | Diskspace used by snapshots |
+
+### Information & Status (3)
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `storagebox_info` | Info | Storage box information |
+| `storagebox_status` | Gauge | Current status |
+| `storagebox_created_timestamp` | Gauge | Creation timestamp |
+
+### Access Settings (5)
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `storagebox_access_ssh_enabled` | Gauge | SSH access status |
+| `storagebox_access_samba_enabled` | Gauge | Samba/CIFS access status |
+| `storagebox_access_webdav_enabled` | Gauge | WebDAV access status |
+| `storagebox_access_zfs_enabled` | Gauge | ZFS access status |
+| `storagebox_reachable_externally` | Gauge | External reachability |
+
+### Protection & Snapshots (2)
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `storagebox_snapshot_plan_enabled` | Gauge | Automatic snapshot plan |
+| `storagebox_protection_delete` | Gauge | Delete protection |
+
+### Exporter Metrics (8)
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `storagebox_exporter_scrape_duration_seconds` | Gauge | Scrape duration |
+| `storagebox_exporter_scrape_errors_total` | Counter | Total scrape errors |
+| `storagebox_exporter_cache_hits_total` | Counter | Cache hits |
+| `storagebox_exporter_cache_misses_total` | Counter | Cache misses |
+| `storagebox_exporter_auth_errors_total` | Counter | Authentication errors (401, 403) |
+| `storagebox_exporter_rate_limit_errors_total` | Counter | Rate limit errors (429) |
+| `storagebox_exporter_server_errors_total` | Counter | Server errors (5xx) |
+| `storagebox_exporter_client_errors_total` | Counter | Client errors (400, 404) |
+| `storagebox_exporter_network_errors_total` | Counter | Network errors |
+
+## Example Queries
+
+### Storage Usage Percentage
+
+```promql
+(storagebox_disk_usage_bytes / storagebox_disk_quota_bytes) * 100
+```
+
+### Snapshot Overhead Percentage
+
+```promql
+(storagebox_disk_usage_snapshots_bytes / storagebox_disk_usage_bytes) * 100
+```
+
+### Storage Boxes with SSH Disabled
+
+```promql
+storagebox_access_ssh_enabled == 0
+```
+
+### Total API Errors by Type
+
+```promql
+sum by (__name__) (
+  rate(storagebox_exporter_auth_errors_total[5m]),
+  rate(storagebox_exporter_rate_limit_errors_total[5m]),
+  rate(storagebox_exporter_server_errors_total[5m]),
+  rate(storagebox_exporter_client_errors_total[5m]),
+  rate(storagebox_exporter_network_errors_total[5m])
+)
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Storage Metrics" icon="database" href="/metrics/storage">
+    Detailed storage and usage metrics
+  </Card>
+  <Card title="Configure Prometheus" icon="gear" href="/deployment/prometheus-config">
+    Set up metric collection
+  </Card>
+</CardGroup>

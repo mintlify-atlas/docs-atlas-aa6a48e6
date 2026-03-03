@@ -1,0 +1,473 @@
+---
+title: Testing
+description: Run tests and validate the Storage Box Exporter
+---
+
+## Overview
+
+The Storage Box Exporter includes comprehensive tests covering the API client, collector logic, configuration handling, and error scenarios. Tests use Go's built-in testing framework with mock HTTP servers.
+
+## Quick Start
+
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/crstian19/prometheus-storagebox-exporter.git
+    cd prometheus-storagebox-exporter
+    ```
+  </Step>
+  
+  <Step title="Download dependencies">
+    ```bash
+    go mod download
+    ```
+  </Step>
+  
+  <Step title="Run all tests">
+    ```bash
+    make test
+    ```
+  </Step>
+</Steps>
+
+## Running Tests
+
+### Run All Tests
+
+Run the complete test suite:
+
+```bash
+make test
+```
+
+This command runs:
+- All unit tests
+- Race condition detection (`-race`)
+- Coverage reporting (`-coverprofile=coverage.txt`)
+- Atomic coverage mode (`-covermode=atomic`)
+
+### Run Tests Manually
+
+<CodeGroup>
+```bash Basic Tests
+go test ./...
+```
+
+```bash Verbose Output
+go test -v ./...
+```
+
+```bash With Coverage
+go test -v -coverprofile=coverage.txt ./...
+```
+
+```bash With Race Detection
+go test -v -race ./...
+```
+
+```bash Specific Package
+go test -v ./internal/collector/
+```
+</CodeGroup>
+
+### View Test Coverage
+
+Generate and view an HTML coverage report:
+
+```bash
+make test-coverage
+```
+
+This runs tests and opens the coverage report in your browser.
+
+Manually:
+
+```bash
+go test -coverprofile=coverage.txt ./...
+go tool cover -html=coverage.txt
+```
+
+## Test Structure
+
+### Test Files
+
+The project includes tests for all major components:
+
+```
+internal/
+├── collector/
+│   ├── storagebox.go
+│   └── storagebox_test.go      # Collector tests
+├── hetzner/
+│   ├── client.go
+│   └── client_test.go          # API client tests
+└── config/
+    ├── config.go
+    └── config_test.go          # Configuration tests
+```
+
+### Test Coverage
+
+The test suite covers:
+
+<AccordionGroup>
+  <Accordion title="Collector Tests (storagebox_test.go)">
+    - Collector creation and initialization
+    - Metric description registration
+    - Successful metric collection
+    - Cache hit/miss scenarios
+    - API error handling (401, 403, 429, 500)
+    - Empty storage box lists
+    - Network errors
+    - Nil snapshot plan handling
+    - Collector registration with Prometheus
+  </Accordion>
+  
+  <Accordion title="API Client Tests">
+    - Client initialization
+    - Bearer token authentication
+    - Successful API requests
+    - HTTP error responses
+    - JSON parsing
+    - Timeout handling
+    - Base URL configuration
+  </Accordion>
+  
+  <Accordion title="Configuration Tests">
+    - Environment variable parsing
+    - Command-line flag parsing
+    - Token file reading
+    - Default values
+    - Validation errors
+    - Mutually exclusive options
+  </Accordion>
+</AccordionGroup>
+
+## Test Examples
+
+### Mock HTTP Server
+
+Tests use `httptest` to create mock Hetzner API responses:
+
+```go
+func setupMockServer(t *testing.T, handler http.HandlerFunc) (*httptest.Server, *hetzner.Client) {
+    server := httptest.NewServer(handler)
+    client := hetzner.NewClient("test-token")
+    client.SetBaseURL(server.URL)
+    return server, client
+}
+```
+
+### Testing Collector
+
+Example test for successful metric collection:
+
+```go
+func TestCollectSuccess(t *testing.T) {
+    handler := func(w http.ResponseWriter, r *http.Request) {
+        w.Header().Set("Content-Type", "application/json")
+        json.NewEncoder(w).Encode(mockStorageBoxResponse())
+    }
+
+    server, client := setupMockServer(t, handler)
+    defer server.Close()
+
+    collector := NewStorageBoxCollector(client, 0, 0, 0)
+
+    ch := make(chan prometheus.Metric, 100)
+    go func() {
+        collector.Collect(ch)
+        close(ch)
+    }()
+
+    var metrics []prometheus.Metric
+    for metric := range ch {
+        metrics = append(metrics, metric)
+    }
+
+    if len(metrics) < 20 {
+        t.Errorf("expected at least 20 metrics, got %d", len(metrics))
+    }
+}
+```
+
+### Testing Error Handling
+
+Example test for API errors:
+
+```go
+func TestCollectAPIError(t *testing.T) {
+    handler := func(w http.ResponseWriter, r *http.Request) {
+        w.WriteHeader(http.StatusUnauthorized)
+        w.Write([]byte(`{"error": {"message": "Invalid token"}}`))
+    }
+
+    server, client := setupMockServer(t, handler)
+    defer server.Close()
+
+    collector := NewStorageBoxCollector(client, 0, 0, 0)
+
+    ch := make(chan prometheus.Metric, 100)
+    collector.Collect(ch)
+    close(ch)
+
+    // Should still get error counter metrics
+    // ...
+}
+```
+
+## Code Quality
+
+### Run Linter
+
+Run `golangci-lint` to check code quality:
+
+```bash
+make lint
+```
+
+This checks for:
+- Code style issues
+- Potential bugs
+- Inefficient code
+- Security issues
+- Unused code
+
+### Install golangci-lint
+
+If not installed:
+
+```bash
+# macOS
+brew install golangci-lint
+
+# Linux
+curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin
+
+# Or use Go install
+go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+```
+
+### Format Code
+
+Format all Go code:
+
+```bash
+make fmt
+```
+
+This runs:
+- `go fmt ./...` - Standard Go formatting
+- `goimports -w .` - Organize imports
+
+### Run go vet
+
+Check for suspicious code:
+
+```bash
+make vet
+```
+
+## Continuous Integration
+
+The project uses GitHub Actions for automated testing on every push and pull request.
+
+### CI Workflow
+
+The CI pipeline (`.github/workflows/ci.yml`) runs:
+
+<Steps>
+  <Step title="Lint Job">
+    Runs `golangci-lint` with 5-minute timeout:
+    
+    ```yaml
+    - name: Run golangci-lint
+      uses: golangci/golangci-lint-action@v9.2.0
+      with:
+        version: latest
+        args: --timeout=5m
+    ```
+  </Step>
+  
+  <Step title="Test Job">
+    Runs tests with race detection and coverage:
+    
+    ```yaml
+    - name: Run tests
+      run: go test -v -race -coverprofile=coverage.txt -covermode=atomic ./...
+    
+    - name: Upload coverage
+      uses: codecov/codecov-action@v5
+      with:
+        file: ./coverage.txt
+    ```
+  </Step>
+  
+  <Step title="Build Job">
+    Builds for multiple platforms:
+    
+    ```yaml
+    strategy:
+      matrix:
+        goos: [linux, darwin, windows]
+        goarch: [amd64, arm64]
+    ```
+  </Step>
+</Steps>
+
+### Test Matrix
+
+CI tests run on:
+- **Go version:** 1.21 (latest stable)
+- **OS:** Ubuntu Latest
+- **Platforms:** Linux, macOS, Windows (during build)
+
+## Verification Steps
+
+Run all verification steps before committing:
+
+```bash
+make verify
+```
+
+This runs:
+1. `make fmt` - Format code
+2. `make vet` - Run go vet
+3. `make lint` - Run linter
+4. `make test` - Run tests
+
+<Info>
+All these checks must pass before a PR can be merged.
+</Info>
+
+## Manual Testing
+
+### Run Locally
+
+Test the exporter with a real Hetzner token:
+
+<Steps>
+  <Step title="Build the binary">
+    ```bash
+    make build
+    ```
+  </Step>
+  
+  <Step title="Set your API token">
+    ```bash
+    export HETZNER_TOKEN="your-api-token"
+    ```
+  </Step>
+  
+  <Step title="Run the exporter">
+    ```bash
+    ./prometheus-storagebox-exporter
+    ```
+  </Step>
+  
+  <Step title="Check metrics">
+    ```bash
+    curl http://localhost:9509/metrics
+    ```
+  </Step>
+</Steps>
+
+### Test with Docker Compose
+
+Test the complete stack (exporter + Prometheus + Grafana):
+
+```bash
+# Start all services
+docker-compose -f docker-compose.dev.yml up -d
+
+# Check exporter logs
+docker logs storagebox-exporter
+
+# View metrics
+curl http://localhost:9509/metrics
+
+# Open Grafana dashboard
+open http://localhost:3000  # admin/admin
+
+# Stop all services
+docker-compose -f docker-compose.dev.yml down
+```
+
+## Benchmarking
+
+Run benchmarks to measure performance:
+
+```bash
+go test -bench=. -benchmem ./...
+```
+
+Example output:
+
+```
+BenchmarkCollector-8    1000    1234567 ns/op    123456 B/op    1234 allocs/op
+```
+
+## Test Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Use Table-Driven Tests" icon="table">
+    Test multiple scenarios with a single test function
+  </Card>
+  <Card title="Mock External Dependencies" icon="server">
+    Use `httptest` for HTTP servers, avoid real API calls
+  </Card>
+  <Card title="Test Error Paths" icon="triangle-exclamation">
+    Verify error handling for all failure scenarios
+  </Card>
+  <Card title="Check Race Conditions" icon="flag-checkered">
+    Always run tests with `-race` flag
+  </Card>
+</CardGroup>
+
+## Troubleshooting Tests
+
+### Tests Hang
+
+<Accordion title="Solution">
+Check for goroutine leaks or unclosed channels:
+
+```bash
+go test -v -timeout 30s ./...
+```
+</Accordion>
+
+### Race Detector Warnings
+
+<Accordion title="Solution">
+Run with race detector to identify concurrent access issues:
+
+```bash
+go test -race ./...
+```
+
+Fix any data races before committing.
+</Accordion>
+
+### Coverage Too Low
+
+<Accordion title="Solution">
+Add tests for uncovered code paths:
+
+```bash
+go test -coverprofile=coverage.txt ./...
+go tool cover -html=coverage.txt
+```
+
+Aim for >80% coverage on critical packages.
+</Accordion>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Contributing" icon="code-pull-request" href="/development/contributing">
+    Submit your changes with tests
+  </Card>
+  <Card title="Architecture" icon="diagram-project" href="/development/architecture">
+    Learn about the codebase structure
+  </Card>
+</CardGroup>

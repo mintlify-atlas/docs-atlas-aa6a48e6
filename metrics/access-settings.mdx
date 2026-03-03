@@ -1,0 +1,412 @@
+---
+title: Access Settings Metrics
+description: Protocol access control and reachability metrics
+---
+
+Access settings metrics expose the enabled status of various access protocols and the external reachability configuration for Hetzner Storage Boxes.
+
+## Access Protocol Metrics
+
+All access metrics are binary gauges where:
+- `1` = enabled/accessible
+- `0` = disabled/not accessible
+
+Each metric includes two labels: `id` and `name`.
+
+---
+
+### storagebox_access_ssh_enabled
+
+<ParamField path="storagebox_access_ssh_enabled" type="Gauge">
+  SSH/SFTP access enabled status.
+</ParamField>
+
+**Description:**
+Indicates whether SSH and SFTP access is enabled for the storage box. When enabled, you can connect using SSH clients and SFTP tools.
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+**Values:**
+- `1` = SSH access enabled
+- `0` = SSH access disabled
+
+**Source:** `box.AccessSettings.SSH` from Hetzner API (internal/collector/storagebox.go:100-105)
+
+**Example:**
+```promql
+storagebox_access_ssh_enabled{id="12345",name="backup-prod"} 1
+```
+
+**Usage Pattern:**
+```promql
+# Find storage boxes with SSH disabled
+storagebox_access_ssh_enabled == 0
+
+# Count enabled SSH access
+count(storagebox_access_ssh_enabled == 1)
+```
+
+---
+
+### storagebox_access_samba_enabled
+
+<ParamField path="storagebox_access_samba_enabled" type="Gauge">
+  Samba/CIFS access enabled status.
+</ParamField>
+
+**Description:**
+Indicates whether Samba (SMB/CIFS) access is enabled. Samba allows Windows-style file sharing and network drive mounting.
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+**Values:**
+- `1` = Samba access enabled
+- `0` = Samba access disabled
+
+**Source:** `box.AccessSettings.Samba` from Hetzner API (internal/collector/storagebox.go:106-111)
+
+**Example:**
+```promql
+storagebox_access_samba_enabled{id="12345",name="backup-prod"} 0
+```
+
+**Usage Pattern:**
+```promql
+# Alert when Samba is unexpectedly enabled
+storagebox_access_samba_enabled{name="secure-storage"} == 1
+```
+
+---
+
+### storagebox_access_webdav_enabled
+
+<ParamField path="storagebox_access_webdav_enabled" type="Gauge">
+  WebDAV access enabled status.
+</ParamField>
+
+**Description:**
+Indicates whether WebDAV (Web Distributed Authoring and Versioning) protocol access is enabled. WebDAV allows accessing storage via HTTP/HTTPS.
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+**Values:**
+- `1` = WebDAV access enabled
+- `0` = WebDAV access disabled
+
+**Source:** `box.AccessSettings.WebDAV` from Hetzner API (internal/collector/storagebox.go:112-117)
+
+**Example:**
+```promql
+storagebox_access_webdav_enabled{id="12345",name="backup-prod"} 1
+```
+
+**Usage Pattern:**
+```promql
+# Storage boxes with WebDAV enabled
+storagebox_access_webdav_enabled == 1
+```
+
+---
+
+### storagebox_access_zfs_enabled
+
+<ParamField path="storagebox_access_zfs_enabled" type="Gauge">
+  ZFS access enabled status.
+</ParamField>
+
+**Description:**
+Indicates whether ZFS replication access is enabled. This allows ZFS send/receive operations for advanced backup scenarios.
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+**Values:**
+- `1` = ZFS access enabled
+- `0` = ZFS access disabled
+
+**Source:** `box.AccessSettings.ZFS` from Hetzner API (internal/collector/storagebox.go:118-123)
+
+**Example:**
+```promql
+storagebox_access_zfs_enabled{id="12345",name="backup-prod"} 0
+```
+
+**Note:** ZFS access is typically only available on ZFS-backed storage boxes.
+
+---
+
+### storagebox_reachable_externally
+
+<ParamField path="storagebox_reachable_externally" type="Gauge">
+  External network reachability status.
+</ParamField>
+
+**Description:**
+Indicates whether the storage box is reachable from external networks (Internet). When disabled, access is restricted to Hetzner's internal network.
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+**Values:**
+- `1` = Reachable from external networks
+- `0` = Only reachable from Hetzner internal network
+
+**Source:** `box.AccessSettings.ReachableExternally` from Hetzner API (internal/collector/storagebox.go:124-129)
+
+**Example:**
+```promql
+storagebox_reachable_externally{id="12345",name="backup-prod"} 1
+```
+
+**Security Note:** Disabling external reachability adds an additional security layer by restricting access to Hetzner's private network only.
+
+**Usage Pattern:**
+```promql
+# Alert if production storage becomes externally reachable
+storagebox_reachable_externally{name=~"prod-.*"} == 1
+
+# Count internally-only storage boxes
+count(storagebox_reachable_externally == 0)
+```
+
+---
+
+## Combined Access Patterns
+
+### Storage Boxes with Any Access Enabled
+
+```promql
+(
+  storagebox_access_ssh_enabled
+  or storagebox_access_samba_enabled
+  or storagebox_access_webdav_enabled
+  or storagebox_access_zfs_enabled
+) == 1
+```
+
+### Storage Boxes with All Access Disabled
+
+```promql
+# Using vector matching to find boxes where all access is disabled
+storagebox_info
+unless on(id, name) (
+  (storagebox_access_ssh_enabled == 1)
+  or (storagebox_access_samba_enabled == 1)
+  or (storagebox_access_webdav_enabled == 1)
+  or (storagebox_access_zfs_enabled == 1)
+)
+```
+
+### Access Protocol Summary by Storage Box
+
+Use with Grafana table visualization:
+
+```promql
+# SSH
+storagebox_access_ssh_enabled
+
+# Samba
+storagebox_access_samba_enabled
+
+# WebDAV
+storagebox_access_webdav_enabled
+
+# ZFS
+storagebox_access_zfs_enabled
+
+# External
+storagebox_reachable_externally
+```
+
+### Count Access Methods Per Storage Box
+
+```promql
+sum by (id, name) (
+  storagebox_access_ssh_enabled,
+  storagebox_access_samba_enabled,
+  storagebox_access_webdav_enabled,
+  storagebox_access_zfs_enabled
+)
+```
+
+---
+
+## Alerting Examples
+
+### Unexpected Protocol Enabled
+
+```yaml
+- alert: StorageBoxUnexpectedProtocolEnabled
+  expr: |
+    # Alert if Samba is enabled on production storage
+    storagebox_access_samba_enabled{name=~"prod-.*"} == 1
+  for: 5m
+  labels:
+    severity: warning
+  annotations:
+    summary: "Samba enabled on production storage box {{ $labels.name }}"
+    description: "Storage box {{ $labels.name }} ({{ $labels.id }}) has Samba access enabled, which may be a security concern."
+```
+
+### External Access Configuration Change
+
+```yaml
+- alert: StorageBoxExternalAccessChanged
+  expr: |
+    # Alert on changes to external reachability
+    changes(storagebox_reachable_externally[5m]) > 0
+  labels:
+    severity: warning
+  annotations:
+    summary: "External access configuration changed for {{ $labels.name }}"
+    description: "Storage box {{ $labels.name }} external reachability setting was modified."
+```
+
+### All Access Disabled
+
+```yaml
+- alert: StorageBoxNoAccessEnabled
+  expr: |
+    sum by (id, name) (
+      storagebox_access_ssh_enabled,
+      storagebox_access_samba_enabled,
+      storagebox_access_webdav_enabled,
+      storagebox_access_zfs_enabled
+    ) == 0
+  for: 15m
+  labels:
+    severity: critical
+  annotations:
+    summary: "No access methods enabled for {{ $labels.name }}"
+    description: "Storage box {{ $labels.name }} has all access protocols disabled, making it inaccessible."
+```
+
+### SSH Access Monitoring
+
+```yaml
+- alert: StorageBoxSSHDisabled
+  expr: |
+    storagebox_access_ssh_enabled{name=~"backup-.*"} == 0
+  for: 10m
+  labels:
+    severity: warning
+  annotations:
+    summary: "SSH access disabled on backup storage {{ $labels.name }}"
+    description: "Backup storage box {{ $labels.name }} has SSH access disabled, which may impact backup jobs."
+```
+
+---
+
+## Security Best Practices
+
+<Note>
+  **Principle of Least Privilege**: Only enable the access protocols you actively use. Disable unused protocols to reduce attack surface.
+</Note>
+
+### Recommended Settings by Use Case
+
+**Automated Backups (SFTP):**
+- SSH: ✅ Enabled
+- Samba: ❌ Disabled
+- WebDAV: ❌ Disabled
+- ZFS: ❌ Disabled (unless using ZFS replication)
+- External: ✅ Enabled (or disabled if backup server is in Hetzner network)
+
+**Windows File Sharing:**
+- SSH: ❌ Disabled (unless also used for other purposes)
+- Samba: ✅ Enabled
+- WebDAV: ❌ Disabled
+- ZFS: ❌ Disabled
+- External: ⚠️ Consider security implications
+
+**Maximum Security:**
+- Enable only required protocol(s)
+- Set External Reachability to disabled
+- Use SSH key authentication only
+- Implement IP allowlisting at Hetzner control panel
+
+---
+
+## Monitoring Dashboard Panels
+
+Recommended Grafana panel configurations:
+
+### Status Table
+
+```promql
+# Single table showing all access settings
+storagebox_access_ssh_enabled
+storagebox_access_samba_enabled
+storagebox_access_webdav_enabled
+storagebox_access_zfs_enabled
+storagebox_reachable_externally
+```
+
+**Panel Type:** Table  
+**Transformations:** Join by field (id, name)
+
+### Access Protocol Stat Panels
+
+Create separate Stat panels for each protocol:
+
+```promql
+# SSH Enabled Count
+count(storagebox_access_ssh_enabled == 1)
+
+# Samba Enabled Count
+count(storagebox_access_samba_enabled == 1)
+
+# WebDAV Enabled Count
+count(storagebox_access_webdav_enabled == 1)
+
+# ZFS Enabled Count
+count(storagebox_access_zfs_enabled == 1)
+
+# Externally Reachable Count
+count(storagebox_reachable_externally == 1)
+```
+
+---
+
+## Related Metrics
+
+- [Storage Metrics](/metrics/storage) - Storage box information and status
+- [Protection Metrics](/metrics/protection) - Delete protection settings

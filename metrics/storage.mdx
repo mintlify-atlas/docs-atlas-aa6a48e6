@@ -1,0 +1,367 @@
+---
+title: Storage Metrics
+description: Disk quota, usage, and storage statistics metrics
+---
+
+Storage metrics provide comprehensive disk usage information for Hetzner Storage Boxes, including quota, total usage, and breakdown by data files and snapshots.
+
+## Core Storage Metrics
+
+All storage metrics are measured in bytes and include standard labels: `id`, `name`, `server`, and `location`.
+
+### storagebox_disk_quota_bytes
+
+<ParamField path="storagebox_disk_quota_bytes" type="Gauge">
+  Total allocated diskspace in bytes for the storage box.
+</ParamField>
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+<ResponseField name="server" type="string" required>
+  Server hostname
+</ResponseField>
+
+<ResponseField name="location" type="string" required>
+  Datacenter location
+</ResponseField>
+
+**Source:** `box.StorageBoxType.Size` from Hetzner API
+
+**Example:**
+```promql
+storagebox_disk_quota_bytes{id="12345",name="backup-prod",server="u123456.your-storagebox.de",location="FSN1-DC5"} 1099511627776
+```
+
+---
+
+### storagebox_disk_usage_bytes
+
+<ParamField path="storagebox_disk_usage_bytes" type="Gauge">
+  Total used diskspace in bytes (data + snapshots).
+</ParamField>
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+<ResponseField name="server" type="string" required>
+  Server hostname
+</ResponseField>
+
+<ResponseField name="location" type="string" required>
+  Datacenter location
+</ResponseField>
+
+**Source:** `box.Stats.Size` from Hetzner API
+
+**Example:**
+```promql
+storagebox_disk_usage_bytes{id="12345",name="backup-prod",server="u123456.your-storagebox.de",location="FSN1-DC5"} 524288000000
+```
+
+**Usage Pattern:**
+```promql
+# Calculate usage percentage
+(storagebox_disk_usage_bytes / storagebox_disk_quota_bytes) * 100
+```
+
+---
+
+### storagebox_disk_usage_data_bytes
+
+<ParamField path="storagebox_disk_usage_data_bytes" type="Gauge">
+  Diskspace used by files in bytes (excluding snapshots).
+</ParamField>
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+<ResponseField name="server" type="string" required>
+  Server hostname
+</ResponseField>
+
+<ResponseField name="location" type="string" required>
+  Datacenter location
+</ResponseField>
+
+**Source:** `box.Stats.SizeData` from Hetzner API
+
+**Example:**
+```promql
+storagebox_disk_usage_data_bytes{id="12345",name="backup-prod",server="u123456.your-storagebox.de",location="FSN1-DC5"} 471859200000
+```
+
+**Note:** This value represents the actual data files, not including snapshot overhead.
+
+---
+
+### storagebox_disk_usage_snapshots_bytes
+
+<ParamField path="storagebox_disk_usage_snapshots_bytes" type="Gauge">
+  Diskspace used by snapshots in bytes.
+</ParamField>
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+<ResponseField name="server" type="string" required>
+  Server hostname
+</ResponseField>
+
+<ResponseField name="location" type="string" required>
+  Datacenter location
+</ResponseField>
+
+**Source:** `box.Stats.SizeSnapshots` from Hetzner API
+
+**Example:**
+```promql
+storagebox_disk_usage_snapshots_bytes{id="12345",name="backup-prod",server="u123456.your-storagebox.de",location="FSN1-DC5"} 52428800000
+```
+
+**Usage Pattern:**
+```promql
+# Calculate snapshot overhead percentage
+(storagebox_disk_usage_snapshots_bytes / storagebox_disk_usage_bytes) * 100
+```
+
+---
+
+## Information Metrics
+
+### storagebox_info
+
+<ParamField path="storagebox_info" type="Info">
+  Storage box information with static metadata labels. Value is always 1.
+</ParamField>
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+<ResponseField name="username" type="string" required>
+  Storage box username for access
+</ResponseField>
+
+<ResponseField name="server" type="string" required>
+  Server hostname
+</ResponseField>
+
+<ResponseField name="location" type="string" required>
+  Datacenter location
+</ResponseField>
+
+<ResponseField name="storage_type" type="string" required>
+  Storage box type/plan name (e.g., "BX10", "BX20")
+</ResponseField>
+
+<ResponseField name="system" type="string" required>
+  Operating system/filesystem type
+</ResponseField>
+
+**Example:**
+```promql
+storagebox_info{id="12345",name="backup-prod",username="u123456",server="u123456.your-storagebox.de",location="FSN1-DC5",storage_type="BX20",system="zfs"} 1
+```
+
+**Usage:** Join with other metrics using `on(id,name)` to add metadata labels.
+
+---
+
+### storagebox_status
+
+<ParamField path="storagebox_status" type="Gauge">
+  Storage box status. Value is always 1, actual status is in the `status` label.
+</ParamField>
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+<ResponseField name="status" type="string" required>
+  Status value: `active`, `initializing`, or `locked`
+</ResponseField>
+
+**Example:**
+```promql
+storagebox_status{id="12345",name="backup-prod",status="active"} 1
+```
+
+**Usage Pattern:**
+```promql
+# Alert on non-active status
+storagebox_status{status!="active"}
+```
+
+---
+
+### storagebox_created_timestamp
+
+<ParamField path="storagebox_created_timestamp" type="Gauge">
+  Unix timestamp of storage box creation.
+</ParamField>
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+**Source:** `box.Created.Unix()` from Hetzner API
+
+**Example:**
+```promql
+storagebox_created_timestamp{id="12345",name="backup-prod"} 1640995200
+```
+
+**Usage Pattern:**
+```promql
+# Calculate storage box age in days
+(time() - storagebox_created_timestamp) / 86400
+```
+
+---
+
+## Common Query Patterns
+
+### Free Space Available
+
+```promql
+storagebox_disk_quota_bytes - storagebox_disk_usage_bytes
+```
+
+### Free Space Percentage
+
+```promql
+((storagebox_disk_quota_bytes - storagebox_disk_usage_bytes) / storagebox_disk_quota_bytes) * 100
+```
+
+### Storage Boxes Over 80% Full
+
+```promql
+(storagebox_disk_usage_bytes / storagebox_disk_quota_bytes) > 0.8
+```
+
+### Data vs Snapshots Breakdown
+
+```promql
+# Data percentage
+(storagebox_disk_usage_data_bytes / storagebox_disk_usage_bytes) * 100
+
+# Snapshot percentage
+(storagebox_disk_usage_snapshots_bytes / storagebox_disk_usage_bytes) * 100
+```
+
+### Storage Growth Rate (per hour)
+
+```promql
+rate(storagebox_disk_usage_bytes[1h])
+```
+
+### Estimated Days Until Full
+
+```promql
+# Based on 7-day average growth rate
+(
+  (storagebox_disk_quota_bytes - storagebox_disk_usage_bytes) 
+  / 
+  (rate(storagebox_disk_usage_bytes[7d]) * 86400)
+)
+```
+
+---
+
+## Alerting Examples
+
+### High Disk Usage
+
+```yaml
+- alert: StorageBoxHighDiskUsage
+  expr: |
+    (storagebox_disk_usage_bytes / storagebox_disk_quota_bytes) > 0.85
+  for: 10m
+  labels:
+    severity: warning
+  annotations:
+    summary: "Storage box {{ $labels.name }} is over 85% full"
+    description: "Storage box {{ $labels.name }} ({{ $labels.id }}) is using {{ $value | humanizePercentage }} of quota"
+```
+
+### Critical Disk Usage
+
+```yaml
+- alert: StorageBoxCriticalDiskUsage
+  expr: |
+    (storagebox_disk_usage_bytes / storagebox_disk_quota_bytes) > 0.95
+  for: 5m
+  labels:
+    severity: critical
+  annotations:
+    summary: "Storage box {{ $labels.name }} is over 95% full"
+    description: "Storage box {{ $labels.name }} ({{ $labels.id }}) is using {{ $value | humanizePercentage }} of quota. Immediate action required."
+```
+
+### High Snapshot Overhead
+
+```yaml
+- alert: StorageBoxHighSnapshotOverhead
+  expr: |
+    (storagebox_disk_usage_snapshots_bytes / storagebox_disk_usage_bytes) > 0.3
+  for: 30m
+  labels:
+    severity: warning
+  annotations:
+    summary: "Storage box {{ $labels.name }} has high snapshot overhead"
+    description: "Snapshots are using {{ $value | humanizePercentage }} of total storage on {{ $labels.name }}"
+```
+
+---
+
+## Related Metrics
+
+- [Protection & Snapshot Metrics](/metrics/protection) - Snapshot plan configuration
+- [Exporter Metrics](/metrics/exporter) - Monitoring scrape performance

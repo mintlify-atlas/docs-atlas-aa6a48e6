@@ -1,0 +1,384 @@
+---
+title: Grafana Dashboard
+description: Set up the included 21-panel Grafana dashboard for comprehensive Storage Box monitoring
+icon: chart-line
+---
+
+The Prometheus Storage Box Exporter includes a comprehensive 21-panel Grafana dashboard that provides complete visibility into your Hetzner Storage Box usage, access settings, and configuration.
+
+## Dashboard Overview
+
+The dashboard features:
+
+<CardGroup cols={2}>
+  <Card title="Overview Section" icon="gauge">
+    Visual gauges for disk usage percentage and space distribution
+  </Card>
+  <Card title="Time Series Graphs" icon="chart-area">
+    Historical trends for usage, growth rate, and capacity planning
+  </Card>
+  <Card title="Access Status" icon="shield">
+    Real-time indicators for SSH, Samba, WebDAV, and ZFS access
+  </Card>
+  <Card title="Configuration Info" icon="gear">
+    Snapshot plan and delete protection status monitoring
+  </Card>
+</CardGroup>
+
+## Quick Start with Docker Compose
+
+The easiest way to test the dashboard is using the included Docker Compose setup:
+
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/crstian19/prometheus-storagebox-exporter.git
+    cd prometheus-storagebox-exporter
+    ```
+  </Step>
+
+  <Step title="Set your Hetzner API token">
+    ```bash
+    export HETZNER_TOKEN="your-api-token-here"
+    ```
+  </Step>
+
+  <Step title="Launch the test environment">
+    ```bash
+    ./test-env.sh
+    # Or manually:
+    docker-compose -f docker-compose.dev.yml up -d
+    ```
+
+    This starts three services:
+    - **Exporter** on port 9509
+    - **Prometheus** on port 9090
+    - **Grafana** on port 3000 (admin/admin) with the dashboard pre-imported
+  </Step>
+
+  <Step title="Access the dashboard">
+    Open http://localhost:3000 in your browser. The dashboard is automatically provisioned and ready to use.
+  </Step>
+</Steps>
+
+## Production Installation
+
+For production environments, import the dashboard manually:
+
+<Steps>
+  <Step title="Download the dashboard JSON">
+    Download [grafana-dashboard.json](https://github.com/crstian19/prometheus-storagebox-exporter/blob/main/grafana-provisioning/dashboards/grafana-dashboard.json) from the repository.
+  </Step>
+
+  <Step title="Configure Prometheus data source">
+    In Grafana, add your Prometheus instance as a data source:
+    - Navigate to **Configuration** → **Data Sources** → **Add data source**
+    - Select **Prometheus**
+    - Set URL to your Prometheus server (e.g., `http://prometheus:9090`)
+    - Click **Save & Test**
+  </Step>
+
+  <Step title="Import the dashboard">
+    - Navigate to **Dashboards** → **Import**
+    - Click **Upload JSON file** or paste the JSON content
+    - Select your Prometheus data source
+    - Click **Import**
+  </Step>
+
+  <Step title="Configure the storage box variable">
+    The dashboard includes a variable to filter by specific storage boxes:
+    - Use the dropdown at the top to select a specific box or view all
+    - The variable automatically populates from your metrics
+  </Step>
+</Steps>
+
+## Dashboard Panels
+
+### Overview Panels (Row 1)
+
+<CardGroup cols={3}>
+  <Card title="Disk Usage Percentage" icon="gauge-high">
+    **Type:** Gauge
+    
+    Shows current usage as a percentage with color thresholds:
+    - Green: 0-70%
+    - Yellow: 70-85%
+    - Red: 85%+
+  </Card>
+  
+  <Card title="Disk Space Distribution" icon="chart-pie">
+    **Type:** Pie Chart
+    
+    Visual breakdown of:
+    - Used space (data + snapshots)
+    - Free space remaining
+  </Card>
+  
+  <Card title="Storage Statistics" icon="database">
+    **Type:** Stat Panels
+    
+    Six stat panels showing:
+    - Total Quota
+    - Total Used
+    - Free Space
+    - Data Files Usage
+    - Snapshots Usage
+    - Snapshot Overhead %
+  </Card>
+</CardGroup>
+
+### Time Series Graphs (Row 2)
+
+<Accordion title="Disk Usage Over Time">
+  Line graph showing total disk usage with quota line for capacity planning. Helps identify when you'll reach capacity at current growth rates.
+</Accordion>
+
+<Accordion title="Usage Breakdown Over Time">
+  Dual Y-axis graph separating:
+  - Data files usage (left axis)
+  - Snapshots usage (right axis)
+  
+  Useful for understanding snapshot growth patterns.
+</Accordion>
+
+<Accordion title="Disk Usage Percentage Over Time">
+  Percentage-based view with threshold lines at 70% and 85% for trend analysis.
+</Accordion>
+
+<Accordion title="Storage Growth Rate (1h intervals)">
+  Shows the rate of change in storage usage, helping predict future needs. Negative values indicate data deletion.
+</Accordion>
+
+### Access Settings Panels (Row 3)
+
+Five status panels showing enabled/disabled state:
+
+- **SSH Access Status** - SFTP/SCP availability
+- **Samba Access Status** - CIFS/SMB sharing
+- **WebDAV Access Status** - HTTP-based access
+- **ZFS Access Status** - ZFS snapshot access
+- **External Reachability** - Internet accessibility
+
+Each panel displays:
+- `1` (Enabled) in green
+- `0` (Disabled) in red
+
+### Configuration Panels (Row 4)
+
+<CardGroup cols={3}>
+  <Card title="Storage Box Status" icon="server">
+    Shows active/inactive status (1=active, 0=inactive)
+  </Card>
+  <Card title="Snapshot Plan Status" icon="calendar">
+    Indicates if automatic snapshots are configured (1=enabled, 0=disabled)
+  </Card>
+  <Card title="Delete Protection" icon="lock">
+    Shows delete protection status (1=protected, 0=unprotected)
+  </Card>
+</CardGroup>
+
+### Details Table (Row 5)
+
+Comprehensive table with all storage box details:
+
+- Storage Box ID and Name
+- Server and Location
+- Storage Type and System
+- Username
+- Creation Timestamp
+- All metrics and settings
+
+## Dashboard Variables
+
+The dashboard includes a `$storagebox` variable that allows filtering:
+
+```promql
+label_values(storagebox_info, name)
+```
+
+- **All Storage Boxes:** Select `.*` (default)
+- **Single Box:** Choose from the dropdown
+- **Multiple Boxes:** Use regex patterns (e.g., `box-[12]`)
+
+## Customization Tips
+
+<AccordionGroup>
+  <Accordion title="Adjust threshold values">
+    Edit panel settings to modify warning/critical thresholds:
+    
+    1. Click panel title → **Edit**
+    2. Go to **Field** tab → **Thresholds**
+    3. Adjust values (default: 70% yellow, 85% red)
+    4. Click **Apply**
+  </Accordion>
+
+  <Accordion title="Add custom panels">
+    Create additional panels using available metrics:
+    
+    ```promql
+    # Storage used by snapshots only
+    storagebox_disk_usage_snapshots_bytes{name=~"$storagebox"}
+    
+    # Free space in GB
+    (storagebox_disk_quota_bytes{name=~"$storagebox"} - 
+     storagebox_disk_usage_bytes{name=~"$storagebox"}) / 1024^3
+    
+    # Days until full (estimate based on 7d average growth)
+    (storagebox_disk_quota_bytes{name=~"$storagebox"} - 
+     storagebox_disk_usage_bytes{name=~"$storagebox"}) / 
+    (rate(storagebox_disk_usage_bytes{name=~"$storagebox"}[7d]) * 86400)
+    ```
+  </Accordion>
+
+  <Accordion title="Configure refresh interval">
+    Set dashboard auto-refresh in the top-right corner:
+    
+    - Recommended: 5m for production
+    - Development: 1m for testing
+    - Match your Prometheus scrape interval
+  </Accordion>
+
+  <Accordion title="Export and share">
+    Share dashboard with your team:
+    
+    1. Click **Share** icon in top bar
+    2. **Export** tab → **Save to file**
+    3. Or use **Snapshot** for temporary sharing
+  </Accordion>
+</AccordionGroup>
+
+## Provisioning for Production
+
+For automated dashboard deployment, use Grafana provisioning:
+
+```yaml
+# docker-compose.yml
+grafana:
+  image: grafana/grafana:latest
+  volumes:
+    - ./grafana-provisioning:/etc/grafana/provisioning:ro
+```
+
+Directory structure:
+
+```
+grafana-provisioning/
+├── dashboards/
+│   ├── dashboard.yml         # Dashboard provider config
+│   └── grafana-dashboard.json # Dashboard definition
+└── datasources/
+    └── prometheus.yml        # Prometheus data source config
+```
+
+<Accordion title="Dashboard provider configuration">
+```yaml
+# grafana-provisioning/dashboards/dashboard.yml
+apiVersion: 1
+
+providers:
+  - name: 'Storage Box Exporter'
+    orgId: 1
+    folder: ''
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /etc/grafana/provisioning/dashboards
+```
+</Accordion>
+
+<Accordion title="Data source configuration">
+```yaml
+# grafana-provisioning/datasources/prometheus.yml
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+```
+</Accordion>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Dashboard shows 'No data'">
+    **Possible causes:**
+    
+    1. Prometheus not scraping the exporter
+       - Check Prometheus targets: http://localhost:9090/targets
+       - Verify exporter is running: `curl http://localhost:9509/metrics`
+    
+    2. Incorrect data source
+       - Verify data source URL in Grafana
+       - Test connection in data source settings
+    
+    3. No storage boxes found
+       - Check if `storagebox_info` metric exists
+       - Verify Hetzner API token has correct permissions
+    
+    4. Time range issue
+       - Adjust time range in top-right corner
+       - Try "Last 1 hour" or "Last 24 hours"
+  </Accordion>
+
+  <Accordion title="Variable shows no values">
+    The `$storagebox` variable requires the `storagebox_info` metric:
+    
+    1. Check metric exists:
+       ```bash
+       curl -s http://localhost:9509/metrics | grep storagebox_info
+       ```
+    
+    2. Refresh variable:
+       - Dashboard settings → Variables → storagebox
+       - Click **Update** or **Refresh**
+    
+    3. Verify query:
+       ```promql
+       label_values(storagebox_info, name)
+       ```
+  </Accordion>
+
+  <Accordion title="Panels show different storage boxes">
+    If you have multiple storage boxes and panels show different boxes:
+    
+    1. Use the `$storagebox` variable dropdown to filter
+    2. Check panel queries use `{name=~"$storagebox"}`
+    3. Verify all panels use the same variable reference
+  </Accordion>
+
+  <Accordion title="Dashboard not provisioned automatically">
+    For Docker Compose provisioning:
+    
+    1. Check volume mount:
+       ```yaml
+       volumes:
+         - ./grafana-provisioning:/etc/grafana/provisioning:ro
+       ```
+    
+    2. Verify file permissions:
+       ```bash
+       ls -la grafana-provisioning/dashboards/
+       ```
+    
+    3. Check Grafana logs:
+       ```bash
+       docker logs grafana | grep -i provision
+       ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Configure Alerting" icon="bell" href="/monitoring/alerting">
+    Set up alerts for critical storage events
+  </Card>
+  <Card title="View Metrics Reference" icon="list" href="/metrics/overview">
+    Explore all available metrics for custom queries
+  </Card>
+</CardGroup>

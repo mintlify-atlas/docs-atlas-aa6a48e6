@@ -1,0 +1,328 @@
+---
+title: "Authentication"
+description: "Configure Hetzner API authentication for the exporter"
+---
+
+## Overview
+
+The Prometheus Storage Box Exporter requires a Hetzner API token to access your storage box information. You can provide this token in two ways:
+
+1. **Direct token** via `HETZNER_TOKEN` environment variable
+2. **Token file** via `HETZNER_TOKEN_FILE` environment variable (recommended for secure deployments)
+
+<Warning>
+  You cannot specify both authentication methods simultaneously. The exporter will fail with an error if both `HETZNER_TOKEN` and `HETZNER_TOKEN_FILE` are provided.
+</Warning>
+
+## Getting a Hetzner API Token
+
+Before configuring authentication, you need to generate an API token from the Hetzner Cloud Console:
+
+<Steps>
+  <Step title="Log in to Hetzner Cloud Console">
+    Navigate to [https://console.hetzner.cloud/](https://console.hetzner.cloud/) and sign in with your Hetzner account.
+  </Step>
+  <Step title="Navigate to API Tokens">
+    Go to **Security** → **API Tokens** in the console.
+  </Step>
+  <Step title="Create a new token">
+    Click **Generate API token** and configure:
+    - **Permissions**: Select **Read** (read-only access is sufficient)
+    - **Description**: Add a meaningful name (e.g., "Storage Box Exporter")
+  </Step>
+  <Step title="Copy the token">
+    Copy the generated token immediately. You won't be able to view it again after leaving the page.
+  </Step>
+</Steps>
+
+<Tip>
+  The exporter only requires **Read** permissions. Never use a token with **Read & Write** permissions for security reasons.
+</Tip>
+
+## Authentication Methods
+
+### Method 1: Direct Token (HETZNER_TOKEN)
+
+The simplest method is to provide the token directly via the `HETZNER_TOKEN` environment variable.
+
+<ParamField path="HETZNER_TOKEN" type="string" required>
+  Your Hetzner API token. This method is mutually exclusive with `HETZNER_TOKEN_FILE`.
+</ParamField>
+
+#### Docker Example
+
+```bash
+docker run -d \
+  --name storagebox-exporter \
+  -p 9509:9509 \
+  -e HETZNER_TOKEN="your-api-token-here" \
+  ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+```
+
+#### Docker Compose Example
+
+```yaml docker-compose.yml
+version: '3.8'
+
+services:
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    ports:
+      - "9509:9509"
+    environment:
+      - HETZNER_TOKEN=your-api-token-here
+```
+
+#### Binary Example
+
+```bash
+export HETZNER_TOKEN="your-api-token-here"
+./prometheus-storagebox-exporter
+```
+
+#### Command-line Flag
+
+```bash
+./prometheus-storagebox-exporter --hetzner-token="your-api-token-here"
+```
+
+<Warning>
+  Storing tokens directly in environment variables or command-line flags may expose them in process listings and logs. Use the token file method for production deployments.
+</Warning>
+
+### Method 2: Token File (HETZNER_TOKEN_FILE)
+
+The recommended method for production deployments is to store the token in a file and reference it via the `HETZNER_TOKEN_FILE` environment variable. This approach is more secure and integrates well with secrets management systems.
+
+<ParamField path="HETZNER_TOKEN_FILE" type="string">
+  Path to a file containing your Hetzner API token. The file should contain only the token with optional whitespace. This method is mutually exclusive with `HETZNER_TOKEN`.
+</ParamField>
+
+#### Creating a Token File
+
+```bash
+# Create the token file with restricted permissions
+echo "your-api-token-here" > /run/secrets/hetzner-token
+chmod 600 /run/secrets/hetzner-token
+```
+
+<Note>
+  The token file can contain leading or trailing whitespace, which will be automatically trimmed by the exporter.
+</Note>
+
+#### Docker Example with Volume Mount
+
+```bash
+docker run -d \
+  --name storagebox-exporter \
+  -p 9509:9509 \
+  -v /run/secrets/hetzner-token:/run/secrets/hetzner-token:ro \
+  -e HETZNER_TOKEN_FILE="/run/secrets/hetzner-token" \
+  ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+```
+
+#### Docker Compose Example with Secrets
+
+```yaml docker-compose.yml
+version: '3.8'
+
+services:
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    ports:
+      - "9509:9509"
+    environment:
+      - HETZNER_TOKEN_FILE=/run/secrets/hetzner_token
+    secrets:
+      - hetzner_token
+
+secrets:
+  hetzner_token:
+    file: ./secrets/hetzner-token.txt
+```
+
+#### Kubernetes Example with Secret
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: storagebox-exporter-secret
+  namespace: monitoring
+type: Opaque
+stringData:
+  hetzner-token: "your-api-token-here"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storagebox-exporter
+spec:
+  template:
+    spec:
+      containers:
+      - name: storagebox-exporter
+        image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+        env:
+        - name: HETZNER_TOKEN_FILE
+          value: /run/secrets/hetzner-token
+        volumeMounts:
+        - name: token
+          mountPath: /run/secrets
+          readOnly: true
+      volumes:
+      - name: token
+        secret:
+          secretName: storagebox-exporter-secret
+          items:
+          - key: hetzner-token
+            path: hetzner-token
+```
+
+#### NixOS Example
+
+The token file method is particularly useful for NixOS deployments:
+
+```bash
+echo "your-api-token-here" > /run/secrets/hetzner-token
+export HETZNER_TOKEN_FILE="/run/secrets/hetzner-token"
+./prometheus-storagebox-exporter
+```
+
+#### Command-line Flag
+
+```bash
+./prometheus-storagebox-exporter --hetzner-token-file="/run/secrets/hetzner-token"
+```
+
+## Configuration Priority
+
+When using command-line flags and environment variables together, the configuration is loaded in the following order (highest to lowest priority):
+
+1. **Command-line flags** (`--hetzner-token` or `--hetzner-token-file`)
+2. **Environment variables** (`HETZNER_TOKEN` or `HETZNER_TOKEN_FILE`)
+
+<Note>
+  Flags override environment variables, so if you specify `--hetzner-token="abc"` and set `HETZNER_TOKEN=xyz`, the flag value "abc" will be used.
+</Note>
+
+## Validation Rules
+
+The exporter validates token configuration at startup according to these rules:
+
+<AccordionGroup>
+  <Accordion title="Mutual Exclusivity">
+    You cannot specify both `HETZNER_TOKEN` and `HETZNER_TOKEN_FILE` in any combination:
+    - Both environment variables set → Error
+    - Both flags provided → Error  
+    - `HETZNER_TOKEN` env + `--hetzner-token-file` flag → Error
+    - `HETZNER_TOKEN_FILE` env + `--hetzner-token` flag → Error
+    
+    **Error message**: `cannot specify both HETZNER_TOKEN and HETZNER_TOKEN_FILE`
+  </Accordion>
+  
+  <Accordion title="Required Authentication">
+    At least one authentication method must be provided (unless using `--version`):
+    
+    **Error message**: `HETZNER_TOKEN or HETZNER_TOKEN_FILE environment variable is required (or corresponding flags)`
+  </Accordion>
+  
+  <Accordion title="Token File Validation">
+    When using `HETZNER_TOKEN_FILE`, the following validations apply:
+    - File must exist and be readable
+    - File must not be empty (whitespace-only files will fail)
+    - Token is trimmed of leading/trailing whitespace
+    
+    **Error messages**:
+    - `failed to read token from file: failed to read file: [error]`
+    - `failed to read token from file: token file is empty`
+  </Accordion>
+</AccordionGroup>
+
+## Troubleshooting
+
+### Error: "HETZNER_TOKEN or HETZNER_TOKEN_FILE environment variable is required"
+
+**Cause**: No authentication method was provided.
+
+**Solution**: Set either `HETZNER_TOKEN` or `HETZNER_TOKEN_FILE`:
+
+```bash
+# Option 1: Direct token
+export HETZNER_TOKEN="your-token-here"
+
+# Option 2: Token file
+echo "your-token-here" > /run/secrets/hetzner-token
+export HETZNER_TOKEN_FILE="/run/secrets/hetzner-token"
+```
+
+### Error: "cannot specify both HETZNER_TOKEN and HETZNER_TOKEN_FILE"
+
+**Cause**: Both authentication methods were provided simultaneously.
+
+**Solution**: Choose only one method and unset the other:
+
+```bash
+# Use direct token
+unset HETZNER_TOKEN_FILE
+export HETZNER_TOKEN="your-token-here"
+
+# OR use token file
+unset HETZNER_TOKEN
+export HETZNER_TOKEN_FILE="/run/secrets/hetzner-token"
+```
+
+### Error: "failed to read token from file: token file is empty"
+
+**Cause**: The token file exists but contains only whitespace or is empty.
+
+**Solution**: Ensure the file contains your actual API token:
+
+```bash
+echo "your-api-token-here" > /run/secrets/hetzner-token
+cat /run/secrets/hetzner-token  # Verify the token is written correctly
+```
+
+### Error: "API request failed with status 401"
+
+**Cause**: The provided API token is invalid or has expired.
+
+**Solution**: Generate a new token from the Hetzner Cloud Console and update your configuration.
+
+### Error: "API request failed with status 403"
+
+**Cause**: The API token doesn't have sufficient permissions.
+
+**Solution**: Ensure your token has at least **Read** permissions for the Hetzner Cloud API.
+
+## Security Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Use Token Files" icon="file-lock">
+    Always use `HETZNER_TOKEN_FILE` in production to avoid exposing tokens in environment variables or process listings.
+  </Card>
+  
+  <Card title="Restrict Permissions" icon="shield-check">
+    Set token files to `600` (read/write for owner only) to prevent unauthorized access.
+  </Card>
+  
+  <Card title="Use Read-Only Tokens" icon="eye">
+    Create tokens with **Read** permissions only. The exporter doesn't need write access.
+  </Card>
+  
+  <Card title="Rotate Tokens Regularly" icon="arrows-rotate">
+    Implement a token rotation policy and update the exporter configuration when rotating tokens.
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Environment Variables" icon="list" href="/configuration/environment-variables">
+    Configure additional settings like listen address, metrics path, and logging.
+  </Card>
+  
+  <Card title="Cache Configuration" icon="database" href="/configuration/caching">
+    Learn how to configure caching to reduce API calls.
+  </Card>
+</CardGroup>

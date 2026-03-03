@@ -1,0 +1,576 @@
+---
+title: Exporter Metrics
+description: Scrape performance, error tracking, and cache statistics metrics
+---
+
+Exporter metrics provide visibility into the internal operation of the Prometheus Storage Box Exporter itself, including scrape performance, error rates, and cache efficiency.
+
+## Performance Metrics
+
+### storagebox_exporter_scrape_duration_seconds
+
+<ParamField path="storagebox_exporter_scrape_duration_seconds" type="Gauge">
+  Duration of the most recent scrape operation in seconds.
+</ParamField>
+
+**Description:**
+Measures the time taken to fetch storage box data from the Hetzner API and generate all metrics. This includes API request time, data processing, and metric generation.
+
+**Labels:** None
+
+**Source:** Measured in `internal/collector/storagebox.go:219-288`
+
+**Implementation:**
+```go
+// From internal/collector/storagebox.go:220, 283-288
+start := time.Now()
+// ... API calls and metric collection ...
+duration := time.Since(start).Seconds()
+ch <- prometheus.MustNewConstMetric(
+    c.scrapeDuration,
+    prometheus.GaugeValue,
+    duration,
+)
+```
+
+**Example:**
+```promql
+storagebox_exporter_scrape_duration_seconds 0.847
+```
+
+**Typical Values:**
+- With cache hit: < 0.01 seconds
+- Without cache (API call): 0.5-2 seconds (depends on API latency and number of storage boxes)
+- High values (> 5s): May indicate API performance issues or network problems
+
+**Usage Pattern:**
+```promql
+# Average scrape duration over 5 minutes
+avg_over_time(storagebox_exporter_scrape_duration_seconds[5m])
+
+# Maximum scrape duration in last hour
+max_over_time(storagebox_exporter_scrape_duration_seconds[1h])
+
+# 95th percentile scrape time
+histogram_quantile(0.95, 
+  rate(storagebox_exporter_scrape_duration_seconds[5m])
+)
+```
+
+---
+
+## Error Metrics
+
+All error metrics are Counters that monotonically increase. Use `rate()` or `increase()` functions to analyze error rates over time.
+
+### storagebox_exporter_scrape_errors_total
+
+<ParamField path="storagebox_exporter_scrape_errors_total" type="Counter">
+  Total number of errors encountered during scrape operations.
+</ParamField>
+
+**Description:**
+Counts all errors that occur during metric collection, including API errors, network errors, and parsing errors. This is an aggregate counter; specific error types are tracked in separate metrics.
+
+**Labels:** None
+
+**Source:** Incremented in `internal/collector/storagebox.go:239, 263, 454`
+
+**Example:**
+```promql
+storagebox_exporter_scrape_errors_total 12
+```
+
+**Usage Pattern:**
+```promql
+# Error rate over last 5 minutes
+rate(storagebox_exporter_scrape_errors_total[5m])
+
+# Total errors in last hour
+increase(storagebox_exporter_scrape_errors_total[1h])
+
+# Scrape success rate (errors vs successful scrapes)
+1 - (rate(storagebox_exporter_scrape_errors_total[5m]) / 
+     rate(prometheus_target_interval_length_seconds_count[5m]))
+```
+
+---
+
+### storagebox_exporter_auth_errors_total
+
+<ParamField path="storagebox_exporter_auth_errors_total" type="Counter">
+  Total number of authentication and authorization errors (HTTP 401, 403).
+</ParamField>
+
+**Description:**
+Tracks errors related to invalid API tokens, expired tokens, or insufficient permissions.
+
+**Labels:** None
+
+**HTTP Status Codes:**
+- `401 Unauthorized` - Invalid or expired API token
+- `403 Forbidden` - Token lacks required permissions
+
+**Source:** Incremented in `internal/collector/storagebox.go:424-425`
+
+**Example:**
+```promql
+storagebox_exporter_auth_errors_total 3
+```
+
+**Troubleshooting:**
+<Warning>
+  If this counter increases, verify your `HETZNER_TOKEN` environment variable contains a valid API token with read permissions for storage boxes.
+</Warning>
+
+**Usage Pattern:**
+```promql
+# Recent auth errors
+increase(storagebox_exporter_auth_errors_total[15m]) > 0
+```
+
+---
+
+### storagebox_exporter_rate_limit_errors_total
+
+<ParamField path="storagebox_exporter_rate_limit_errors_total" type="Counter">
+  Total number of rate limit errors (HTTP 429).
+</ParamField>
+
+**Description:**
+Tracks errors when the Hetzner API rate limit is exceeded.
+
+**Labels:** None
+
+**HTTP Status Code:** `429 Too Many Requests`
+
+**Source:** Incremented in `internal/collector/storagebox.go:426-427`
+
+**Example:**
+```promql
+storagebox_exporter_rate_limit_errors_total 0
+```
+
+**Rate Limit Information:**
+- Hetzner API rate limits vary by endpoint and token type
+- Default: ~3600 requests per hour
+- Limits are returned in response headers
+
+**Mitigation:**
+<Tip>
+  Enable caching with `CACHE_TTL` to reduce API request frequency and avoid rate limits. See [Cache Configuration](/configuration/caching).
+</Tip>
+
+**Usage Pattern:**
+```promql
+# Rate limit errors in last hour
+increase(storagebox_exporter_rate_limit_errors_total[1h])
+```
+
+---
+
+### storagebox_exporter_server_errors_total
+
+<ParamField path="storagebox_exporter_server_errors_total" type="Counter">
+  Total number of server-side errors from Hetzner API (HTTP 5xx).
+</ParamField>
+
+**Description:**
+Tracks errors indicating problems with the Hetzner API infrastructure.
+
+**Labels:** None
+
+**HTTP Status Codes:** `500`, `502`, `503`, `504`, etc.
+
+**Source:** Incremented in `internal/collector/storagebox.go:428-429`
+
+**Example:**
+```promql
+storagebox_exporter_server_errors_total 1
+```
+
+**Note:** These errors are typically temporary and related to Hetzner infrastructure. The exporter will retry on the next scrape.
+
+**Usage Pattern:**
+```promql
+# Server error rate
+rate(storagebox_exporter_server_errors_total[10m])
+```
+
+---
+
+### storagebox_exporter_client_errors_total
+
+<ParamField path="storagebox_exporter_client_errors_total" type="Counter">
+  Total number of client errors (HTTP 400, 404).
+</ParamField>
+
+**Description:**
+Tracks errors caused by invalid requests or resources not found.
+
+**Labels:** None
+
+**HTTP Status Codes:**
+- `400 Bad Request` - Malformed request
+- `404 Not Found` - Storage box or resource not found
+
+**Source:** Incremented in `internal/collector/storagebox.go:430-431`
+
+**Example:**
+```promql
+storagebox_exporter_client_errors_total 0
+```
+
+**Usage Pattern:**
+```promql
+# Client errors in last 24 hours
+increase(storagebox_exporter_client_errors_total[24h])
+```
+
+---
+
+### storagebox_exporter_network_errors_total
+
+<ParamField path="storagebox_exporter_network_errors_total" type="Counter">
+  Total number of network and connection errors.
+</ParamField>
+
+**Description:**
+Tracks non-HTTP errors such as DNS failures, connection timeouts, TLS errors, and network unreachability.
+
+**Labels:** None
+
+**Common Causes:**
+- Network connectivity issues
+- DNS resolution failures
+- Connection timeouts (30s default)
+- TLS/SSL certificate errors
+- Proxy configuration issues
+
+**Source:** Incremented in `internal/collector/storagebox.go:445-446`
+
+**Example:**
+```promql
+storagebox_exporter_network_errors_total 2
+```
+
+**Usage Pattern:**
+```promql
+# Network error rate
+rate(storagebox_exporter_network_errors_total[5m])
+```
+
+---
+
+## Cache Metrics
+
+<Info>
+  Cache metrics are only relevant when caching is enabled with `CACHE_TTL > 0`. See [Cache Configuration](/configuration/caching) for details.
+</Info>
+
+### storagebox_exporter_cache_hits_total
+
+<ParamField path="storagebox_exporter_cache_hits_total" type="Counter">
+  Total number of cache hits (scrapes served from cache).
+</ParamField>
+
+**Description:**
+Counts how many scrapes were served from the cache without making an API call to Hetzner.
+
+**Labels:** None
+
+**Source:** Incremented in `internal/collector/storagebox.go:227`
+
+**Example:**
+```promql
+storagebox_exporter_cache_hits_total 150
+```
+
+**Behavior:**
+- When cache is disabled (`CACHE_TTL=0`): Always `0`
+- When cache is enabled: Increases when cached data is still valid
+
+**Usage Pattern:**
+```promql
+# Cache hit rate
+rate(storagebox_exporter_cache_hits_total[5m]) /
+(
+  rate(storagebox_exporter_cache_hits_total[5m]) +
+  rate(storagebox_exporter_cache_misses_total[5m])
+)
+```
+
+---
+
+### storagebox_exporter_cache_misses_total
+
+<ParamField path="storagebox_exporter_cache_misses_total" type="Counter">
+  Total number of cache misses (scrapes requiring API calls).
+</ParamField>
+
+**Description:**
+Counts how many scrapes required fetching fresh data from the Hetzner API.
+
+**Labels:** None
+
+**Source:** Incremented in `internal/collector/storagebox.go:231`
+
+**Example:**
+```promql
+storagebox_exporter_cache_misses_total 25
+```
+
+**Behavior:**
+- When cache is disabled (`CACHE_TTL=0`): Increases on every scrape
+- When cache is enabled: Increases when cache is expired or empty
+
+**Usage Pattern:**
+```promql
+# Cache miss rate (API call rate)
+rate(storagebox_exporter_cache_misses_total[5m])
+
+# Total API calls in last hour
+increase(storagebox_exporter_cache_misses_total[1h])
+```
+
+---
+
+## Error Analysis Queries
+
+### Total Error Rate by Type
+
+```promql
+sum by (__name__) (
+  rate(storagebox_exporter_auth_errors_total[5m]),
+  rate(storagebox_exporter_rate_limit_errors_total[5m]),
+  rate(storagebox_exporter_server_errors_total[5m]),
+  rate(storagebox_exporter_client_errors_total[5m]),
+  rate(storagebox_exporter_network_errors_total[5m])
+)
+```
+
+### Error Percentage of Total Scrapes
+
+```promql
+(
+  rate(storagebox_exporter_scrape_errors_total[5m]) /
+  rate(prometheus_target_interval_length_seconds_count{job="storagebox-exporter"}[5m])
+) * 100
+```
+
+### Most Common Error Type
+
+```promql
+topk(1,
+  sum without(__name__) (
+    rate(storagebox_exporter_auth_errors_total[5m]),
+    rate(storagebox_exporter_rate_limit_errors_total[5m]),
+    rate(storagebox_exporter_server_errors_total[5m]),
+    rate(storagebox_exporter_client_errors_total[5m]),
+    rate(storagebox_exporter_network_errors_total[5m])
+  )
+)
+```
+
+---
+
+## Alerting Examples
+
+### High Scrape Duration
+
+```yaml
+- alert: StorageBoxExporterSlowScrapes
+  expr: |
+    storagebox_exporter_scrape_duration_seconds > 5
+  for: 10m
+  labels:
+    severity: warning
+  annotations:
+    summary: "Storage Box Exporter scrapes are slow"
+    description: "Scrape duration is {{ $value }}s (threshold: 5s). This may indicate API performance issues."
+```
+
+### Scrape Errors
+
+```yaml
+- alert: StorageBoxExporterScrapeErrors
+  expr: |
+    rate(storagebox_exporter_scrape_errors_total[5m]) > 0
+  for: 15m
+  labels:
+    severity: warning
+  annotations:
+    summary: "Storage Box Exporter is experiencing scrape errors"
+    description: "Error rate: {{ $value | humanize }} errors/sec over the last 15 minutes."
+```
+
+### Authentication Errors
+
+```yaml
+- alert: StorageBoxExporterAuthError
+  expr: |
+    increase(storagebox_exporter_auth_errors_total[5m]) > 0
+  labels:
+    severity: critical
+  annotations:
+    summary: "Storage Box Exporter authentication failing"
+    description: "The exporter is unable to authenticate with Hetzner API. Check HETZNER_TOKEN environment variable."
+```
+
+### Rate Limit Approaching
+
+```yaml
+- alert: StorageBoxExporterRateLimitHit
+  expr: |
+    increase(storagebox_exporter_rate_limit_errors_total[1h]) > 0
+  labels:
+    severity: warning
+  annotations:
+    summary: "Storage Box Exporter hitting rate limits"
+    description: "{{ $value }} rate limit errors in the last hour. Consider enabling caching with CACHE_TTL."
+```
+
+### Network Issues
+
+```yaml
+- alert: StorageBoxExporterNetworkErrors
+  expr: |
+    rate(storagebox_exporter_network_errors_total[5m]) > 0.1
+  for: 10m
+  labels:
+    severity: warning
+  annotations:
+    summary: "Storage Box Exporter experiencing network issues"
+    description: "Network error rate: {{ $value | humanize }} errors/sec. Check network connectivity."
+```
+
+### Low Cache Hit Rate
+
+```yaml
+- alert: StorageBoxExporterLowCacheHitRate
+  expr: |
+    (
+      rate(storagebox_exporter_cache_hits_total[15m]) /
+      (
+        rate(storagebox_exporter_cache_hits_total[15m]) +
+        rate(storagebox_exporter_cache_misses_total[15m])
+      )
+    ) < 0.5
+    and
+    storagebox_exporter_cache_hits_total > 0  # Cache is enabled
+  for: 30m
+  labels:
+    severity: info
+  annotations:
+    summary: "Storage Box Exporter cache hit rate is low"
+    description: "Cache hit rate is {{ $value | humanizePercentage }}. Consider increasing CACHE_TTL if appropriate."
+```
+
+---
+
+## Performance Monitoring Dashboard
+
+### Scrape Duration Graph
+
+```promql
+storagebox_exporter_scrape_duration_seconds
+```
+
+**Panel Type:** Time series  
+**Unit:** seconds (s)  
+**Threshold:** Red line at 5s
+
+### Error Rate by Type
+
+```promql
+sum by (__name__) (
+  rate(storagebox_exporter_auth_errors_total[5m]),
+  rate(storagebox_exporter_rate_limit_errors_total[5m]),
+  rate(storagebox_exporter_server_errors_total[5m]),
+  rate(storagebox_exporter_client_errors_total[5m]),
+  rate(storagebox_exporter_network_errors_total[5m])
+)
+```
+
+**Panel Type:** Time series  
+**Unit:** errors/sec  
+**Legend:** `{{ __name__ }}`
+
+### Cache Performance (when enabled)
+
+```promql
+# Hit rate percentage
+(
+  rate(storagebox_exporter_cache_hits_total[5m]) /
+  (
+    rate(storagebox_exporter_cache_hits_total[5m]) +
+    rate(storagebox_exporter_cache_misses_total[5m])
+  )
+) * 100
+```
+
+**Panel Type:** Stat  
+**Unit:** percent (0-100)  
+**Color Mode:** Value  
+**Thresholds:**
+- Red: 0-50%
+- Yellow: 50-80%
+- Green: 80-100%
+
+### Total Errors Stat
+
+```promql
+sum(
+  storagebox_exporter_auth_errors_total,
+  storagebox_exporter_rate_limit_errors_total,
+  storagebox_exporter_server_errors_total,
+  storagebox_exporter_client_errors_total,
+  storagebox_exporter_network_errors_total
+)
+```
+
+**Panel Type:** Stat  
+**Color Mode:** Background  
+**Thresholds:**
+- Green: 0
+- Yellow: 1-10
+- Red: > 10
+
+---
+
+## Cache Efficiency Analysis
+
+### Cache Hit Rate Percentage
+
+```promql
+(
+  rate(storagebox_exporter_cache_hits_total[5m]) /
+  (
+    rate(storagebox_exporter_cache_hits_total[5m]) +
+    rate(storagebox_exporter_cache_misses_total[5m])
+  )
+) * 100
+```
+
+### API Calls Saved by Cache
+
+```promql
+# API calls that would have been made without cache
+increase(storagebox_exporter_cache_hits_total[1h])
+```
+
+### Actual API Call Rate
+
+```promql
+rate(storagebox_exporter_cache_misses_total[5m]) * 60
+```
+
+**Result:** API calls per minute
+
+---
+
+## Related Documentation
+
+- [Cache Configuration](/configuration/caching) - Enable and tune caching
+- [Prometheus Configuration](/deployment/prometheus-config) - Configure scrape intervals
+- [Troubleshooting](/troubleshooting/common-issues) - Debug common exporter issues

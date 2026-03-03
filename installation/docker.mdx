@@ -1,0 +1,368 @@
+---
+title: Docker Installation
+description: Install the Prometheus Storage Box Exporter using Docker or Docker Compose
+---
+
+The Storage Box Exporter provides multi-architecture Docker images for easy deployment on various platforms.
+
+## Multi-Architecture Support
+
+Docker images are available for multiple architectures with automatic platform detection:
+
+- **Linux amd64** (Intel/AMD)
+- **Linux arm64** (ARM 64-bit)
+- **macOS amd64** (Intel Mac)
+- **macOS arm64** (Apple Silicon)
+
+<Note>
+Docker automatically pulls the correct image for your platform. No manual architecture selection required.
+</Note>
+
+## Available Docker Tags
+
+| Tag | Description |
+|-----|-------------|
+| `latest` | Latest release (multi-arch) |
+| `v0.x.x` | Specific version (multi-arch) |
+| `latest-amd64` | Intel/AMD specific |
+| `latest-arm64` | ARM specific |
+
+## Quick Start with Docker
+
+<Steps>
+  <Step title="Pull the Docker image">
+    ```bash
+    docker pull ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    ```
+  </Step>
+
+  <Step title="Run the container">
+    <CodeGroup>
+      ```bash Environment Variable
+      docker run -d \
+        --name storagebox-exporter \
+        -p 9509:9509 \
+        -e HETZNER_TOKEN="your-api-token" \
+        ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+      ```
+
+      ```bash Token File (Recommended)
+      # Create token file
+      echo "your-api-token" > /run/secrets/hetzner-token
+
+      # Run container
+      docker run -d \
+        --name storagebox-exporter \
+        -p 9509:9509 \
+        -v /run/secrets/hetzner-token:/run/secrets/hetzner-token:ro \
+        -e HETZNER_TOKEN_FILE="/run/secrets/hetzner-token" \
+        ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Verify the exporter is running">
+    ```bash
+    curl http://localhost:9509/metrics
+    ```
+  </Step>
+</Steps>
+
+<Note>
+Using `HETZNER_TOKEN_FILE` is recommended for production environments and systems like NixOS for better security.
+</Note>
+
+## Docker Compose (Recommended)
+
+<Steps>
+  <Step title="Create docker-compose.yml">
+    Create a `docker-compose.yml` file based on the project's configuration:
+
+    ```yaml docker-compose.yml
+    version: '3.8'
+
+    services:
+      storagebox-exporter:
+        image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+        container_name: storagebox-exporter
+        restart: unless-stopped
+        ports:
+          - "${LISTEN_PORT:-9509}:9509"
+        environment:
+          - HETZNER_TOKEN=${HETZNER_TOKEN}
+          - LISTEN_ADDRESS=:9509
+          - METRICS_PATH=${METRICS_PATH:-/metrics}
+          - LOG_LEVEL=${LOG_LEVEL:-info}
+        healthcheck:
+          test: ["CMD", "/prometheus-storagebox-exporter", "--version"]
+          interval: 30s
+          timeout: 10s
+          retries: 3
+          start_period: 10s
+        networks:
+          - monitoring
+
+    networks:
+      monitoring:
+        driver: bridge
+    ```
+  </Step>
+
+  <Step title="Create .env file">
+    Create a `.env` file with your configuration:
+
+    ```bash .env
+    # Hetzner API Token (required)
+    HETZNER_TOKEN=your-hetzner-api-token-here
+
+    # Optional: HTTP Server Configuration
+    LISTEN_PORT=9509
+    METRICS_PATH=/metrics
+    LOG_LEVEL=info
+    ```
+  </Step>
+
+  <Step title="Start the service">
+    ```bash
+    docker-compose up -d
+    ```
+  </Step>
+
+  <Step title="View logs">
+    ```bash
+    docker-compose logs -f storagebox-exporter
+    ```
+  </Step>
+</Steps>
+
+## Building from Source
+
+You can build the Docker image from source using the multi-stage Dockerfile:
+
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/crstian19/prometheus-storagebox-exporter.git
+    cd prometheus-storagebox-exporter
+    ```
+  </Step>
+
+  <Step title="Build the image">
+    <CodeGroup>
+      ```bash Make
+      make docker-build
+      ```
+
+      ```bash Docker CLI
+      docker build \
+        --build-arg VERSION=v1.0.0 \
+        --build-arg GIT_COMMIT=$(git rev-parse HEAD) \
+        --build-arg BUILD_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ") \
+        -t prometheus-storagebox-exporter:latest \
+        .
+      ```
+
+      ```bash Docker Compose
+      docker-compose build
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Run the custom image">
+    ```bash
+    docker run --rm -p 9509:9509 -e HETZNER_TOKEN=your-token prometheus-storagebox-exporter:latest
+    ```
+  </Step>
+</Steps>
+
+## Dockerfile Overview
+
+The project uses a multi-stage build for optimal image size and security:
+
+```dockerfile
+# Stage 1: Build
+FROM golang:1.25.5-alpine AS builder
+
+RUN apk add --no-cache ca-certificates tzdata
+
+WORKDIR /build
+
+# Cache dependencies
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
+
+COPY . .
+
+# Build static binary for multi-arch support
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
+    -trimpath \
+    -ldflags="-w -s -X main.Version=${VERSION} -X main.GitCommit=${GIT_COMMIT} -X main.BuildDate=${BUILD_DATE}" \
+    -o prometheus-storagebox-exporter .
+
+# Stage 2: Runtime
+FROM scratch
+
+# CA certs for HTTPS and timezone data
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
+
+COPY --from=builder /build/prometheus-storagebox-exporter /prometheus-storagebox-exporter
+
+EXPOSE 9509
+
+USER 65534:65534
+
+ENTRYPOINT ["/prometheus-storagebox-exporter"]
+```
+
+<Note>
+The final image is built from `scratch` for minimal size and attack surface, with only essential components included.
+</Note>
+
+## Configuration Options
+
+All configuration can be passed via environment variables:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `HETZNER_TOKEN` | *required* | Hetzner API token |
+| `HETZNER_TOKEN_FILE` | *optional* | Path to file containing token |
+| `LISTEN_ADDRESS` | `:9509` | Address to listen on |
+| `METRICS_PATH` | `/metrics` | Path for metrics endpoint |
+| `LOG_LEVEL` | `info` | Log level (debug, info, warn, error) |
+| `CACHE_TTL` | `0` | Cache TTL in seconds, 0 to disable |
+| `CACHE_MAX_SIZE` | `0` | Cache max size in bytes |
+| `CACHE_CLEANUP_INTERVAL` | `0` | Cache cleanup interval in seconds |
+| `CACHE_STORAGE_TYPE` | `memory` | Cache storage type |
+
+<Warning>
+Never use both `HETZNER_TOKEN` and `HETZNER_TOKEN_FILE` simultaneously. The exporter will fail to start if both are set.
+</Warning>
+
+## Docker Compose with Prometheus and Grafana
+
+For a complete monitoring stack, you can deploy the exporter with Prometheus and Grafana:
+
+```yaml docker-compose-full.yml
+version: '3.8'
+
+services:
+  # Storage Box Exporter
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    container_name: storagebox-exporter
+    restart: unless-stopped
+    ports:
+      - "9509:9509"
+    environment:
+      - HETZNER_TOKEN=${HETZNER_TOKEN}
+    networks:
+      - monitoring
+
+  # Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    networks:
+      - monitoring
+    depends_on:
+      - storagebox-exporter
+
+  # Grafana
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana-provisioning:/etc/grafana/provisioning:ro
+    networks:
+      - monitoring
+    depends_on:
+      - prometheus
+
+networks:
+  monitoring:
+    driver: bridge
+
+volumes:
+  prometheus-data:
+  grafana-data:
+```
+
+## Health Checks
+
+The exporter includes health check support:
+
+```bash
+# Check health endpoint
+curl http://localhost:9509/health
+
+# Check version
+docker exec storagebox-exporter /prometheus-storagebox-exporter --version
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Container fails to start">
+    Check the logs for error messages:
+    ```bash
+    docker logs storagebox-exporter
+    ```
+    
+    Common issues:
+    - Missing or invalid `HETZNER_TOKEN`
+    - Both `HETZNER_TOKEN` and `HETZNER_TOKEN_FILE` set
+    - Port 9509 already in use
+  </Accordion>
+
+  <Accordion title="Cannot access metrics">
+    Verify the container is running and port is exposed:
+    ```bash
+    docker ps | grep storagebox-exporter
+    netstat -tulpn | grep 9509
+    ```
+  </Accordion>
+
+  <Accordion title="Permission issues with token file">
+    Ensure the token file has correct permissions:
+    ```bash
+    chmod 600 /run/secrets/hetzner-token
+    ```
+    
+    Mount the file as read-only:
+    ```bash
+    -v /run/secrets/hetzner-token:/run/secrets/hetzner-token:ro
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Configuration" icon="gear" href="/configuration/environment-variables">
+    Configure environment variables and advanced settings
+  </Card>
+  <Card title="Prometheus Setup" icon="chart-line" href="/deployment/prometheus-config">
+    Integrate with Prometheus for metrics collection
+  </Card>
+</CardGroup>

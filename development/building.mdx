@@ -1,0 +1,357 @@
+---
+title: Building from Source
+description: Build the Storage Box Exporter from source code
+---
+
+## Prerequisites
+
+Before building the exporter, ensure you have the following installed:
+
+<CardGroup cols={2}>
+  <Card title="Go 1.21+" icon="golang">
+    Download from [golang.org](https://golang.org/dl/)
+  </Card>
+  <Card title="Make" icon="hammer">
+    Build automation tool (usually pre-installed on Linux/macOS)
+  </Card>
+  <Card title="Git" icon="git-alt">
+    Version control system
+  </Card>
+  <Card title="Docker" icon="docker">
+    Optional: For building container images
+  </Card>
+</CardGroup>
+
+## Quick Start
+
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/crstian19/prometheus-storagebox-exporter.git
+    cd prometheus-storagebox-exporter
+    ```
+  </Step>
+  
+  <Step title="Download dependencies">
+    ```bash
+    go mod download
+    ```
+  </Step>
+  
+  <Step title="Build the binary">
+    ```bash
+    make build
+    ```
+    
+    This creates the `prometheus-storagebox-exporter` binary in the current directory.
+  </Step>
+  
+  <Step title="Run the exporter">
+    ```bash
+    export HETZNER_TOKEN="your-api-token"
+    ./prometheus-storagebox-exporter
+    ```
+  </Step>
+</Steps>
+
+## Build Commands
+
+The project uses a Makefile for common build tasks. Run `make help` to see all available commands:
+
+### Build Single Binary
+
+Build for your current platform:
+
+```bash
+make build
+```
+
+This command:
+- Sets `CGO_ENABLED=0` for static linking
+- Embeds version information from git tags
+- Creates an optimized binary with `-ldflags "-w -s"`
+- Outputs to `prometheus-storagebox-exporter`
+
+### Build for All Platforms
+
+Create binaries for multiple platforms:
+
+```bash
+make build-all
+```
+
+<Info>
+This creates binaries in the `dist/` directory for:
+- Linux (amd64, arm64)
+- macOS (amd64, arm64)
+- Windows (amd64)
+</Info>
+
+Output files:
+
+```
+dist/
+├── prometheus-storagebox-exporter-linux-amd64
+├── prometheus-storagebox-exporter-linux-arm64
+├── prometheus-storagebox-exporter-darwin-amd64
+├── prometheus-storagebox-exporter-darwin-arm64
+└── prometheus-storagebox-exporter-windows-amd64.exe
+```
+
+### Build and Run
+
+Build and immediately run the exporter:
+
+```bash
+make run
+```
+
+This is equivalent to:
+
+```bash
+make build
+./prometheus-storagebox-exporter
+```
+
+### Install Binary
+
+Install to `$GOPATH/bin`:
+
+```bash
+make install
+```
+
+After installation, you can run the exporter from anywhere:
+
+```bash
+prometheus-storagebox-exporter --version
+```
+
+## Manual Build
+
+If you prefer not to use Make, you can build manually with Go:
+
+<CodeGroup>
+```bash Basic Build
+go build -o prometheus-storagebox-exporter .
+```
+
+```bash Optimized Build
+CGO_ENABLED=0 go build \
+  -ldflags "-w -s" \
+  -o prometheus-storagebox-exporter .
+```
+
+```bash With Version Info
+VERSION=$(git describe --tags --always --dirty)
+GIT_COMMIT=$(git rev-parse HEAD)
+BUILD_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+CGO_ENABLED=0 go build \
+  -ldflags "-w -s -X main.Version=${VERSION} -X main.GitCommit=${GIT_COMMIT} -X main.BuildDate=${BUILD_DATE}" \
+  -o prometheus-storagebox-exporter .
+```
+
+```bash Cross-Compile for Linux
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build \
+  -ldflags "-w -s" \
+  -o prometheus-storagebox-exporter-linux-amd64 .
+```
+</CodeGroup>
+
+## Docker Build
+
+### Build Docker Image
+
+Build a Docker image locally:
+
+```bash
+make docker-build
+```
+
+This uses the multi-stage Dockerfile to create an optimized image:
+
+<Steps>
+  <Step title="Build stage">
+    Uses `golang:1.21-alpine` to compile the binary
+  </Step>
+  
+  <Step title="Runtime stage">
+    Uses `scratch` base image for minimal size
+  </Step>
+  
+  <Step title="Result">
+    Final image is typically under 20MB
+  </Step>
+</Steps>
+
+### Run Docker Container
+
+Build and run the container:
+
+```bash
+make docker-run
+```
+
+Or manually:
+
+```bash
+docker build -t prometheus-storagebox-exporter .
+docker run -p 9509:9509 -e HETZNER_TOKEN="your-token" prometheus-storagebox-exporter
+```
+
+### Multi-Architecture Build
+
+Build for multiple architectures:
+
+```bash
+docker buildx build \
+  --platform linux/amd64,linux/arm64 \
+  -t prometheus-storagebox-exporter:latest \
+  .
+```
+
+## Build Variables
+
+The build process embeds several variables into the binary:
+
+| Variable | Source | Description |
+|----------|--------|-------------|
+| `Version` | Git tag | Version string (e.g., `v1.0.0`) |
+| `GitCommit` | Git hash | Commit SHA |
+| `BuildDate` | Current time | ISO 8601 timestamp |
+
+These are accessible via the `--version` flag:
+
+```bash
+./prometheus-storagebox-exporter --version
+prometheus-storagebox-exporter v1.0.0 (abc123) built on 2024-01-15T10:30:00Z
+```
+
+## Build Flags Explained
+
+### CGO_ENABLED=0
+
+Creates a statically linked binary with no C dependencies:
+
+- **Pros:** Works on any Linux distribution, no dynamic linking issues
+- **Cons:** Slightly larger binary size
+- **Required for:** `scratch` Docker images
+
+### -ldflags "-w -s"
+
+Optimizes the binary size:
+
+- `-w` - Omit DWARF symbol table
+- `-s` - Omit symbol table and debug info
+- **Result:** Reduces binary size by ~30%
+
+### -trimpath
+
+Removes file system paths from the binary:
+
+- Improves reproducible builds
+- Prevents leaking local directory structure
+- Used in CI/CD builds
+
+## Dependency Management
+
+### Download Dependencies
+
+```bash
+make deps
+```
+
+Or manually:
+
+```bash
+go mod download
+```
+
+### Update Dependencies
+
+```bash
+go get -u ./...
+go mod tidy
+```
+
+### Verify Dependencies
+
+```bash
+go mod verify
+```
+
+### Tidy go.mod
+
+```bash
+make tidy
+```
+
+## Clean Build Artifacts
+
+Remove build artifacts:
+
+```bash
+make clean
+```
+
+This removes:
+- Binary: `prometheus-storagebox-exporter`
+- Distribution directory: `dist/`
+- Coverage files: `coverage.txt`
+
+## Troubleshooting
+
+### Build Fails with "command not found"
+
+<Accordion title="Solution">
+Ensure Go is installed and in your PATH:
+
+```bash
+go version
+```
+
+If not installed, download from [golang.org](https://golang.org/dl/).
+</Accordion>
+
+### Build Fails with "cannot find package"
+
+<Accordion title="Solution">
+Download dependencies:
+
+```bash
+go mod download
+go mod tidy
+```
+</Accordion>
+
+### "Permission denied" when running binary
+
+<Accordion title="Solution">
+Make the binary executable:
+
+```bash
+chmod +x prometheus-storagebox-exporter
+```
+</Accordion>
+
+### Cross-compilation fails
+
+<Accordion title="Solution">
+Ensure `CGO_ENABLED=0` when cross-compiling:
+
+```bash
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build .
+```
+</Accordion>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Testing" icon="vial" href="/development/testing">
+    Run tests and verify your build
+  </Card>
+  <Card title="Contributing" icon="code-pull-request" href="/development/contributing">
+    Submit your changes
+  </Card>
+</CardGroup>

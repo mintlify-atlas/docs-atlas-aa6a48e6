@@ -1,80 +1,539 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: Quick Start
+description: Get your Prometheus Storage Box Exporter running in minutes with Docker, Kubernetes, or binary installation
 ---
 
-## Get started in three steps
+## Prerequisites
 
-Get your documentation site running locally and make your first customization.
+Before you begin, you'll need a Hetzner API token with read permissions.
 
-### Step 1: Set up your local environment
-
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
+<Steps>
+  <Step title="Access Hetzner Cloud Console">
+    Log in to the [Hetzner Cloud Console](https://console.hetzner.cloud/)
+  </Step>
+  <Step title="Navigate to API Tokens">
+    Go to **Security** → **API Tokens**
+  </Step>
+  <Step title="Create New Token">
+    Click **Generate API token** and select **Read** permissions
     
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
+    <Warning>
+    Never use write permissions unless absolutely necessary. Read-only access is sufficient for monitoring.
+    </Warning>
+  </Step>
+  <Step title="Copy Your Token">
+    Save the token securely - you won't be able to see it again
     
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash
+    # Example token format
+    your-api-token-here-abcdef1234567890
+    ```
+  </Step>
+</Steps>
 
-### Step 2: Deploy your changes
+## Installation Methods
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+Choose the installation method that best fits your infrastructure:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
-
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 3: Go live
-
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
-
-## Next steps
-
-Now that you have your docs running, explore these key features:
-
-<CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+<CardGroup cols={3}>
+  <Card title="Docker" icon="docker" href="#docker-installation">
+    Recommended for most users
+  </Card>
+  <Card title="Kubernetes" icon="dharmachakra" href="#kubernetes-deployment">
+    Production-ready K8s manifests
+  </Card>
+  <Card title="Binary" icon="file-binary" href="#binary-installation">
+    Direct installation on your system
+  </Card>
 </CardGroup>
 
+## Docker Installation
+
+### Quick Start with Docker Run
+
+The fastest way to get started:
+
+```bash
+docker run -d \
+  --name storagebox-exporter \
+  -p 9509:9509 \
+  -e HETZNER_TOKEN="your-api-token" \
+  ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+```
+
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+**Multi-Architecture Support**: Docker automatically pulls the correct image for your platform (amd64, arm64, macOS Intel, or Apple Silicon).
+</Note>
+
+### Using Token Files (Recommended for Production)
+
+For better security, especially on NixOS or with secret management systems:
+
+```bash
+# Create a token file
+echo "your-api-token" > /run/secrets/hetzner-token
+chmod 600 /run/secrets/hetzner-token
+
+# Run with token file
+docker run -d \
+  --name storagebox-exporter \
+  -p 9509:9509 \
+  -v /run/secrets/hetzner-token:/run/secrets/hetzner-token:ro \
+  -e HETZNER_TOKEN_FILE="/run/secrets/hetzner-token" \
+  ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+```
+
+### Docker Compose (Recommended)
+
+Create a `docker-compose.yml` file:
+
+```yaml docker-compose.yml
+version: '3.8'
+
+services:
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    container_name: storagebox-exporter
+    restart: unless-stopped
+    ports:
+      - "9509:9509"
+    environment:
+      - HETZNER_TOKEN=${HETZNER_TOKEN}
+      - LOG_LEVEL=info
+    networks:
+      - monitoring
+
+networks:
+  monitoring:
+    driver: bridge
+```
+
+Then start the service:
+
+```bash
+# Set your token
+export HETZNER_TOKEN="your-api-token"
+
+# Start the exporter
+docker-compose up -d
+
+# Check logs
+docker-compose logs -f storagebox-exporter
+```
+
+### Available Docker Tags
+
+<CodeGroup>
+```bash Latest Release
+docker pull ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+```
+
+```bash Specific Version
+docker pull ghcr.io/crstian19/prometheus-storagebox-exporter:v0.1.0
+```
+
+```bash Architecture-Specific
+# Intel/AMD
+docker pull ghcr.io/crstian19/prometheus-storagebox-exporter:latest-amd64
+
+# ARM
+docker pull ghcr.io/crstian19/prometheus-storagebox-exporter:latest-arm64
+```
+</CodeGroup>
+
+## Kubernetes Deployment
+
+### Quick Deploy
+
+<Steps>
+  <Step title="Clone the Repository">
+    ```bash
+    git clone https://github.com/crstian19/prometheus-storagebox-exporter.git
+    cd prometheus-storagebox-exporter
+    ```
+  </Step>
+  <Step title="Update the Secret">
+    Edit `k8s/secret.yaml` with your API token:
+    
+    ```yaml k8s/secret.yaml
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: storagebox-exporter-secret
+      namespace: monitoring
+    type: Opaque
+    stringData:
+      hetzner-token: "your-api-token-here"
+    ```
+  </Step>
+  <Step title="Apply Manifests">
+    ```bash
+    # Create namespace if needed
+    kubectl create namespace monitoring
+    
+    # Deploy all resources
+    kubectl apply -f k8s/
+    ```
+  </Step>
+  <Step title="Verify Deployment">
+    ```bash
+    # Check pod status
+    kubectl get pods -n monitoring -l app=storagebox-exporter
+    
+    # View logs
+    kubectl logs -n monitoring -l app=storagebox-exporter -f
+    ```
+  </Step>
+</Steps>
+
+### Kubernetes Resources Included
+
+The deployment includes:
+
+- **Secret**: Stores your Hetzner API token securely
+- **Deployment**: Runs the exporter with health checks and resource limits
+- **Service**: Exposes the metrics endpoint (ClusterIP)
+- **ServiceMonitor**: Auto-discovery for Prometheus Operator
+
+<Accordion title="View Full Kubernetes Manifest">
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: storagebox-exporter-secret
+  namespace: monitoring
+type: Opaque
+stringData:
+  hetzner-token: "your-api-token-here"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storagebox-exporter
+  namespace: monitoring
+  labels:
+    app: storagebox-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: storagebox-exporter
+  template:
+    metadata:
+      labels:
+        app: storagebox-exporter
+    spec:
+      containers:
+      - name: storagebox-exporter
+        image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+        ports:
+        - containerPort: 9509
+          name: metrics
+        env:
+        - name: HETZNER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: storagebox-exporter-secret
+              key: hetzner-token
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: metrics
+          initialDelaySeconds: 10
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: metrics
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          requests:
+            memory: "32Mi"
+            cpu: "50m"
+          limits:
+            memory: "64Mi"
+            cpu: "100m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: storagebox-exporter
+  namespace: monitoring
+  labels:
+    app: storagebox-exporter
+spec:
+  type: ClusterIP
+  ports:
+  - port: 9509
+    targetPort: metrics
+    name: metrics
+  selector:
+    app: storagebox-exporter
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: storagebox-exporter
+  namespace: monitoring
+  labels:
+    app: storagebox-exporter
+spec:
+  selector:
+    matchLabels:
+      app: storagebox-exporter
+  endpoints:
+  - port: metrics
+    interval: 60s
+    scrapeTimeout: 30s
+```
+</Accordion>
+
+## Binary Installation
+
+### Download and Install
+
+<Tabs>
+  <Tab title="Linux (amd64)">
+    ```bash
+    # Download latest release
+    wget https://github.com/crstian19/prometheus-storagebox-exporter/releases/latest/download/prometheus-storagebox-exporter_linux_x86_64.tar.gz
+    
+    # Extract
+    tar xzf prometheus-storagebox-exporter_linux_x86_64.tar.gz
+    
+    # Make executable
+    chmod +x prometheus-storagebox-exporter
+    
+    # Move to PATH (optional)
+    sudo mv prometheus-storagebox-exporter /usr/local/bin/
+    ```
+  </Tab>
+  <Tab title="Linux (arm64)">
+    ```bash
+    # Download latest release
+    wget https://github.com/crstian19/prometheus-storagebox-exporter/releases/latest/download/prometheus-storagebox-exporter_linux_arm64.tar.gz
+    
+    # Extract
+    tar xzf prometheus-storagebox-exporter_linux_arm64.tar.gz
+    
+    # Make executable
+    chmod +x prometheus-storagebox-exporter
+    
+    # Move to PATH (optional)
+    sudo mv prometheus-storagebox-exporter /usr/local/bin/
+    ```
+  </Tab>
+  <Tab title="macOS (Apple Silicon)">
+    ```bash
+    # Download latest release
+    wget https://github.com/crstian19/prometheus-storagebox-exporter/releases/latest/download/prometheus-storagebox-exporter_darwin_arm64.tar.gz
+    
+    # Extract
+    tar xzf prometheus-storagebox-exporter_darwin_arm64.tar.gz
+    
+    # Make executable
+    chmod +x prometheus-storagebox-exporter
+    
+    # Move to PATH (optional)
+    sudo mv prometheus-storagebox-exporter /usr/local/bin/
+    ```
+  </Tab>
+</Tabs>
+
+### Run the Exporter
+
+<CodeGroup>
+```bash Environment Variable
+export HETZNER_TOKEN="your-api-token"
+./prometheus-storagebox-exporter
+```
+
+```bash Token File
+echo "your-api-token" > /run/secrets/hetzner-token
+export HETZNER_TOKEN_FILE="/run/secrets/hetzner-token"
+./prometheus-storagebox-exporter
+```
+
+```bash Command-line Flag
+./prometheus-storagebox-exporter --hetzner-token="your-api-token"
+```
+
+```bash Custom Configuration
+./prometheus-storagebox-exporter \
+  --hetzner-token="your-api-token" \
+  --listen-address=":9509" \
+  --log-level="debug"
+```
+</CodeGroup>
+
+## Verify Installation
+
+Once the exporter is running, verify it's working:
+
+<Steps>
+  <Step title="Check Health Endpoint">
+    ```bash
+    curl http://localhost:9509/health
+    ```
+    
+    Expected output: `OK`
+  </Step>
+  <Step title="View Metrics">
+    ```bash
+    curl http://localhost:9509/metrics
+    ```
+    
+    You should see metrics like:
+    ```
+    # HELP storagebox_disk_quota_bytes Total storage quota in bytes
+    # TYPE storagebox_disk_quota_bytes gauge
+    storagebox_disk_quota_bytes{id="123456",location="fsn1",name="my-backup",server="u123456.your-storagebox.de"} 1.099511627776e+12
+    
+    # HELP storagebox_disk_usage_bytes Total used diskspace in bytes
+    # TYPE storagebox_disk_usage_bytes gauge
+    storagebox_disk_usage_bytes{id="123456",location="fsn1",name="my-backup",server="u123456.your-storagebox.de"} 5.24288e+11
+    ```
+  </Step>
+  <Step title="Check Version Info">
+    ```bash
+    # Visit in browser
+    open http://localhost:9509
+    
+    # Or with curl
+    curl http://localhost:9509
+    ```
+    
+    Shows version, build date, and available endpoints
+  </Step>
+</Steps>
+
+## Configure Prometheus
+
+Add the exporter to your Prometheus configuration:
+
+```yaml prometheus.yml
+scrape_configs:
+  - job_name: 'storagebox-exporter'
+    static_configs:
+      - targets: ['localhost:9509']
+    scrape_interval: 60s
+    scrape_timeout: 30s
+```
+
+For Docker Compose deployments:
+
+```yaml prometheus.yml
+scrape_configs:
+  - job_name: 'storagebox-exporter'
+    static_configs:
+      - targets: ['storagebox-exporter:9509']
+    scrape_interval: 60s
+    scrape_timeout: 30s
+```
+
+Reload Prometheus:
+
+```bash
+# If using systemd
+sudo systemctl reload prometheus
+
+# If using Docker
+docker kill -s HUP prometheus
+
+# If using Kubernetes
+kubectl rollout restart deployment prometheus -n monitoring
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Import Grafana Dashboard" icon="chart-mixed" href="/monitoring/grafana-dashboard">
+    Set up the pre-built 21-panel dashboard for instant visibility
+  </Card>
+  <Card title="Explore Metrics" icon="magnifying-glass-chart" href="/metrics/overview">
+    Learn about all available metrics and how to query them
+  </Card>
+  <Card title="Configuration Options" icon="sliders" href="/configuration/environment-variables">
+    Customize the exporter with environment variables and flags
+  </Card>
+  <Card title="Troubleshooting" icon="screwdriver-wrench" href="/troubleshooting/common-issues">
+    Common issues and solutions
+  </Card>
+</CardGroup>
+
+## Complete Stack Example
+
+Want to test everything together? Here's a complete Docker Compose setup with Prometheus and Grafana:
+
+<Accordion title="Full Monitoring Stack (Docker Compose)">
+```yaml docker-compose.yml
+version: '3.8'
+
+services:
+  # Storage Box Exporter
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    container_name: storagebox-exporter
+    restart: unless-stopped
+    ports:
+      - "9509:9509"
+    environment:
+      - HETZNER_TOKEN=${HETZNER_TOKEN}
+    networks:
+      - monitoring
+
+  # Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    networks:
+      - monitoring
+    depends_on:
+      - storagebox-exporter
+
+  # Grafana
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+    networks:
+      - monitoring
+    depends_on:
+      - prometheus
+
+networks:
+  monitoring:
+    driver: bridge
+
+volumes:
+  prometheus-data:
+  grafana-data:
+```
+
+Access the services:
+- Exporter: http://localhost:9509/metrics
+- Prometheus: http://localhost:9090
+- Grafana: http://localhost:3000 (admin/admin)
+</Accordion>
+
+<Note>
+Remember to [import the Grafana dashboard](/monitoring/grafana-dashboard) after setting up the stack!
 </Note>

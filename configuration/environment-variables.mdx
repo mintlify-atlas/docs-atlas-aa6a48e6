@@ -1,0 +1,585 @@
+---
+title: "Environment Variables"
+description: "Complete reference for all environment variables and configuration options"
+---
+
+## Overview
+
+The Prometheus Storage Box Exporter can be configured using environment variables or command-line flags. This page provides a complete reference of all available configuration options.
+
+<Note>
+  Command-line flags take precedence over environment variables. See [Configuration Priority](#configuration-priority) for details.
+</Note>
+
+## Configuration Reference
+
+### Authentication
+
+<ParamField path="HETZNER_TOKEN" type="string" required>
+  Your Hetzner API token for authentication. Mutually exclusive with `HETZNER_TOKEN_FILE`.
+  
+  **Default**: None (required unless using `HETZNER_TOKEN_FILE`)
+  
+  **Flag**: `--hetzner-token`
+  
+  **Example**:
+  ```bash
+  export HETZNER_TOKEN="your-api-token-here"
+  ```
+  
+  See [Authentication](/configuration/authentication) for detailed setup instructions.
+</ParamField>
+
+<ParamField path="HETZNER_TOKEN_FILE" type="string">
+  Path to a file containing your Hetzner API token. Mutually exclusive with `HETZNER_TOKEN`. Recommended for production deployments.
+  
+  **Default**: None (required unless using `HETZNER_TOKEN`)
+  
+  **Flag**: `--hetzner-token-file`
+  
+  **Example**:
+  ```bash
+  export HETZNER_TOKEN_FILE="/run/secrets/hetzner-token"
+  ```
+  
+  See [Authentication](/configuration/authentication) for detailed setup instructions.
+</ParamField>
+
+### HTTP Server Configuration
+
+<ParamField path="LISTEN_ADDRESS" type="string" default=":9509">
+  The address and port on which the exporter listens for HTTP requests.
+  
+  **Default**: `:9509`
+  
+  **Flag**: `--listen-address`
+  
+  **Format**: `[host]:port` or `:port`
+  
+  **Examples**:
+  ```bash
+  # Listen on all interfaces on port 9509 (default)
+  export LISTEN_ADDRESS=":9509"
+  
+  # Listen only on localhost
+  export LISTEN_ADDRESS="127.0.0.1:9509"
+  
+  # Listen on specific interface
+  export LISTEN_ADDRESS="192.168.1.100:9509"
+  
+  # Use a different port
+  export LISTEN_ADDRESS=":8080"
+  ```
+</ParamField>
+
+<ParamField path="METRICS_PATH" type="string" default="/metrics">
+  The HTTP path under which metrics are exposed.
+  
+  **Default**: `/metrics`
+  
+  **Flag**: `--metrics-path`
+  
+  **Examples**:
+  ```bash
+  # Default path
+  export METRICS_PATH="/metrics"
+  
+  # Custom path
+  export METRICS_PATH="/prometheus"
+  
+  # Path with subdirectories
+  export METRICS_PATH="/monitoring/metrics"
+  ```
+  
+  <Tip>
+    Make sure to update your Prometheus scrape configuration if you change this value.
+  </Tip>
+</ParamField>
+
+### Logging Configuration
+
+<ParamField path="LOG_LEVEL" type="string" default="info">
+  Controls the verbosity of log output.
+  
+  **Default**: `info`
+  
+  **Flag**: `--log-level`
+  
+  **Valid values**: `debug`, `info`, `warn`, `error`
+  
+  **Examples**:
+  ```bash
+  # Default level - standard informational messages
+  export LOG_LEVEL="info"
+  
+  # Debug level - detailed diagnostic information
+  export LOG_LEVEL="debug"
+  
+  # Warning level - only warnings and errors
+  export LOG_LEVEL="warn"
+  
+  # Error level - only error messages
+  export LOG_LEVEL="error"
+  ```
+  
+  **Log level details**:
+  - `debug`: Detailed diagnostic information including API requests, cache operations, and internal processing
+  - `info`: Standard operational messages including startup, scrapes, and important events
+  - `warn`: Warning messages about potential issues that don't prevent operation
+  - `error`: Error messages about failures and problems
+</ParamField>
+
+### Cache Configuration
+
+<Note>
+  Cache is **disabled by default** following Prometheus best practices. It's recommended to use Prometheus's `scrape_interval` instead of caching for most use cases.
+</Note>
+
+See the [Cache Configuration](/configuration/caching) page for detailed information about when and how to use caching.
+
+<ParamField path="CACHE_TTL" type="integer" default="0">
+  Cache time-to-live in seconds. Set to `0` to disable caching (default).
+  
+  **Default**: `0` (disabled)
+  
+  **Flag**: `--cache-ttl`
+  
+  **Valid range**: `0` (disabled) or any positive integer
+  
+  **Examples**:
+  ```bash
+  # Disabled (default)
+  export CACHE_TTL=0
+  
+  # Cache for 1 minute
+  export CACHE_TTL=60
+  
+  # Cache for 5 minutes
+  export CACHE_TTL=300
+  
+  # Cache for 1 hour
+  export CACHE_TTL=3600
+  ```
+  
+  <Warning>
+    When cache is disabled (TTL=0), metrics are fetched fresh from the Hetzner API on every scrape. This is the recommended setting for single Prometheus instances.
+  </Warning>
+</ParamField>
+
+<ParamField path="CACHE_MAX_SIZE" type="integer" default="0">
+  Maximum cache size in bytes. Set to `0` for unlimited size (default).
+  
+  **Default**: `0` (unlimited)
+  
+  **Flag**: `--cache-max-size`
+  
+  **Valid range**: `0` (unlimited) or any positive integer
+  
+  **Examples**:
+  ```bash
+  # Unlimited (default)
+  export CACHE_MAX_SIZE=0
+  
+  # Limit to 1 MB
+  export CACHE_MAX_SIZE=1048576
+  
+  # Limit to 5 MB
+  export CACHE_MAX_SIZE=5242880
+  
+  # Limit to 10 MB
+  export CACHE_MAX_SIZE=10485760
+  ```
+  
+  <Note>
+    This setting only applies when caching is enabled (`CACHE_TTL > 0`). The size limit is checked before adding data to the cache.
+  </Note>
+</ParamField>
+
+<ParamField path="CACHE_CLEANUP_INTERVAL" type="integer" default="10">
+  Interval in seconds between cache cleanup operations. Set to `0` to use the default interval of 10 seconds.
+  
+  **Default**: `10` seconds
+  
+  **Flag**: `--cache-cleanup-interval`
+  
+  **Valid range**: `0` (use default) or any positive integer
+  
+  **Examples**:
+  ```bash
+  # Use default (10 seconds)
+  export CACHE_CLEANUP_INTERVAL=0
+  
+  # Cleanup every 30 seconds
+  export CACHE_CLEANUP_INTERVAL=30
+  
+  # Cleanup every minute
+  export CACHE_CLEANUP_INTERVAL=60
+  
+  # Cleanup every 5 minutes
+  export CACHE_CLEANUP_INTERVAL=300
+  ```
+  
+  <Info>
+    Cleanup operations remove expired cache entries. More frequent cleanups use slightly more CPU but free memory faster. Less frequent cleanups reduce overhead but may retain expired data longer.
+  </Info>
+</ParamField>
+
+<ParamField path="CACHE_STORAGE_TYPE" type="string" default="memory">
+  Cache storage backend type. Currently only memory storage is supported.
+  
+  **Default**: `memory`
+  
+  **Flag**: `--cache-storage-type`
+  
+  **Valid values**: `memory`, `redis` (redis support coming in future releases)
+  
+  **Example**:
+  ```bash
+  # In-memory cache (default)
+  export CACHE_STORAGE_TYPE="memory"
+  ```
+</ParamField>
+
+## Configuration Priority
+
+When both environment variables and command-line flags are specified, the configuration is resolved in the following order (highest to lowest priority):
+
+1. **Command-line flags** (e.g., `--listen-address`, `--cache-ttl`)
+2. **Environment variables** (e.g., `LISTEN_ADDRESS`, `CACHE_TTL`)
+3. **Default values**
+
+### Example Priority Resolution
+
+```bash
+# Environment variable sets port to 9509
+export LISTEN_ADDRESS=":9509"
+
+# Command-line flag overrides to port 8080
+./prometheus-storagebox-exporter --listen-address=":8080"
+
+# Result: Exporter listens on port 8080 (flag takes precedence)
+```
+
+## Configuration Examples
+
+### Minimal Configuration
+
+The simplest configuration with just authentication:
+
+```bash
+export HETZNER_TOKEN="your-api-token-here"
+./prometheus-storagebox-exporter
+```
+
+This uses all default values:
+- Listen on `:9509`
+- Metrics at `/metrics`
+- Log level `info`
+- Cache disabled
+
+### Production Configuration with Token File
+
+Recommended configuration for production deployments:
+
+```bash
+# Authentication via file
+export HETZNER_TOKEN_FILE="/run/secrets/hetzner-token"
+
+# Custom listen address (localhost only)
+export LISTEN_ADDRESS="127.0.0.1:9509"
+
+# Standard metrics path
+export METRICS_PATH="/metrics"
+
+# Info-level logging
+export LOG_LEVEL="info"
+
+# Cache disabled (recommended)
+export CACHE_TTL=0
+
+./prometheus-storagebox-exporter
+```
+
+### Configuration with Caching Enabled
+
+For environments with multiple Prometheus instances or rate limiting concerns:
+
+```bash
+export HETZNER_TOKEN_FILE="/run/secrets/hetzner-token"
+export LISTEN_ADDRESS=":9509"
+export LOG_LEVEL="info"
+
+# Enable cache with 5-minute TTL
+export CACHE_TTL=300
+
+# Limit cache to 5MB
+export CACHE_MAX_SIZE=5242880
+
+# Clean up expired entries every 60 seconds
+export CACHE_CLEANUP_INTERVAL=60
+
+export CACHE_STORAGE_TYPE="memory"
+
+./prometheus-storagebox-exporter
+```
+
+### Debug Configuration
+
+For troubleshooting and development:
+
+```bash
+export HETZNER_TOKEN="your-api-token-here"
+export LISTEN_ADDRESS="127.0.0.1:9509"
+export LOG_LEVEL="debug"
+export CACHE_TTL=0
+
+./prometheus-storagebox-exporter
+```
+
+### Docker Compose Configuration
+
+```yaml docker-compose.yml
+version: '3.8'
+
+services:
+  storagebox-exporter:
+    image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    container_name: storagebox-exporter
+    restart: unless-stopped
+    ports:
+      - "9509:9509"
+    environment:
+      # Authentication
+      - HETZNER_TOKEN_FILE=/run/secrets/hetzner-token
+      
+      # HTTP Server
+      - LISTEN_ADDRESS=:9509
+      - METRICS_PATH=/metrics
+      
+      # Logging
+      - LOG_LEVEL=info
+      
+      # Cache (disabled by default)
+      - CACHE_TTL=0
+      - CACHE_MAX_SIZE=0
+      - CACHE_CLEANUP_INTERVAL=10
+      - CACHE_STORAGE_TYPE=memory
+    secrets:
+      - hetzner-token
+
+secrets:
+  hetzner-token:
+    file: ./secrets/hetzner-token.txt
+```
+
+### Kubernetes ConfigMap and Secret
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: storagebox-exporter-secret
+  namespace: monitoring
+type: Opaque
+stringData:
+  hetzner-token: "your-api-token-here"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storagebox-exporter-config
+  namespace: monitoring
+data:
+  LISTEN_ADDRESS: ":9509"
+  METRICS_PATH: "/metrics"
+  LOG_LEVEL: "info"
+  CACHE_TTL: "0"
+  CACHE_MAX_SIZE: "0"
+  CACHE_CLEANUP_INTERVAL: "10"
+  CACHE_STORAGE_TYPE: "memory"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storagebox-exporter
+spec:
+  template:
+    spec:
+      containers:
+      - name: storagebox-exporter
+        image: ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+        env:
+        - name: HETZNER_TOKEN_FILE
+          value: /run/secrets/hetzner-token
+        envFrom:
+        - configMapRef:
+            name: storagebox-exporter-config
+        volumeMounts:
+        - name: token
+          mountPath: /run/secrets
+          readOnly: true
+      volumes:
+      - name: token
+        secret:
+          secretName: storagebox-exporter-secret
+          items:
+          - key: hetzner-token
+            path: hetzner-token
+```
+
+## Using Command-line Flags
+
+All environment variables have equivalent command-line flags. Flags take precedence over environment variables.
+
+### Flag Reference
+
+```bash
+./prometheus-storagebox-exporter --help
+
+Flags:
+  --hetzner-token string           Hetzner API token
+  --hetzner-token-file string      Path to file containing Hetzner API token
+  --listen-address string          Address to listen on (default ":9509")
+  --metrics-path string            Path for metrics endpoint (default "/metrics")
+  --log-level string               Log level: debug, info, warn, error (default "info")
+  --cache-ttl int                  Cache TTL in seconds, 0 to disable (default 0)
+  --cache-max-size int             Cache max size in bytes, 0 for unlimited (default 0)
+  --cache-cleanup-interval int     Cache cleanup interval in seconds (default 10)
+  --cache-storage-type string      Cache storage type: memory, redis (default "memory")
+  --version                        Show version and exit
+```
+
+### Flag Examples
+
+```bash
+# Using all flags
+./prometheus-storagebox-exporter \
+  --hetzner-token-file="/run/secrets/hetzner-token" \
+  --listen-address=":9509" \
+  --metrics-path="/metrics" \
+  --log-level="debug" \
+  --cache-ttl=300 \
+  --cache-max-size=5242880 \
+  --cache-cleanup-interval=60 \
+  --cache-storage-type="memory"
+
+# Minimal with flags
+./prometheus-storagebox-exporter --hetzner-token="your-token-here"
+
+# Mix of flags and environment variables (flags win)
+export LOG_LEVEL="info"
+./prometheus-storagebox-exporter \
+  --hetzner-token="your-token-here" \
+  --log-level="debug"  # This overrides the env var
+```
+
+## Validation and Error Handling
+
+The exporter validates all configuration at startup and will exit with an error if the configuration is invalid.
+
+<AccordionGroup>
+  <Accordion title="Authentication Validation">
+    - At least one of `HETZNER_TOKEN` or `HETZNER_TOKEN_FILE` must be provided
+    - Cannot specify both authentication methods simultaneously
+    - Token file must exist and be readable
+    - Token file must not be empty (after trimming whitespace)
+    
+    See [Authentication](/configuration/authentication#validation-rules) for details.
+  </Accordion>
+  
+  <Accordion title="Listen Address Validation">
+    The listen address must be a valid network address in the format `[host]:port`:
+    - Valid: `:9509`, `localhost:9509`, `192.168.1.100:9509`
+    - Invalid: `9509` (missing colon), `:` (missing port)
+  </Accordion>
+  
+  <Accordion title="Log Level Validation">
+    The log level must be one of: `debug`, `info`, `warn`, `error` (case-sensitive)
+    
+    Invalid log levels will cause the exporter to exit with an error.
+  </Accordion>
+  
+  <Accordion title="Cache Validation">
+    - `CACHE_TTL` must be a non-negative integer
+    - `CACHE_MAX_SIZE` must be a non-negative integer
+    - `CACHE_CLEANUP_INTERVAL` must be a non-negative integer
+    - Invalid values are ignored and defaults are used
+  </Accordion>
+</AccordionGroup>
+
+## Environment-specific Examples
+
+### systemd Service
+
+```ini /etc/systemd/system/storagebox-exporter.service
+[Unit]
+Description=Prometheus Storage Box Exporter
+After=network.target
+
+[Service]
+Type=simple
+User=prometheus
+Group=prometheus
+ExecStart=/usr/local/bin/prometheus-storagebox-exporter
+Restart=on-failure
+RestartSec=5s
+
+# Environment configuration
+Environment="HETZNER_TOKEN_FILE=/etc/storagebox-exporter/token"
+Environment="LISTEN_ADDRESS=:9509"
+Environment="METRICS_PATH=/metrics"
+Environment="LOG_LEVEL=info"
+Environment="CACHE_TTL=0"
+
+# Security
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/
+ReadWritePaths=/var/lib/storagebox-exporter
+
+[Install]
+WantedBy=multi-user.target
+```
+
+### Docker with Environment File
+
+```bash .env
+# Authentication
+HETZNER_TOKEN_FILE=/run/secrets/hetzner-token
+
+# Server
+LISTEN_ADDRESS=:9509
+METRICS_PATH=/metrics
+
+# Logging
+LOG_LEVEL=info
+
+# Cache (disabled)
+CACHE_TTL=0
+CACHE_MAX_SIZE=0
+CACHE_CLEANUP_INTERVAL=10
+CACHE_STORAGE_TYPE=memory
+```
+
+```bash
+docker run -d \
+  --name storagebox-exporter \
+  --env-file .env \
+  -v /run/secrets/hetzner-token:/run/secrets/hetzner-token:ro \
+  -p 9509:9509 \
+  ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Authentication" icon="key" href="/configuration/authentication">
+    Learn about authentication methods and security best practices.
+  </Card>
+  
+  <Card title="Cache Configuration" icon="database" href="/configuration/caching">
+    Understand when and how to configure caching for optimal performance.
+  </Card>
+</CardGroup>

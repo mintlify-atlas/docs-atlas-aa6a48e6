@@ -1,0 +1,638 @@
+---
+title: 'Prometheus Configuration'
+description: 'Configure Prometheus to scrape metrics from the Storage Box Exporter'
+icon: 'chart-mixed'
+---
+
+## Overview
+
+Configure Prometheus to scrape metrics from the Storage Box Exporter with optimal settings for storage monitoring.
+
+## Quick Start
+
+Add this minimal configuration to your `prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: 'storagebox-exporter'
+    static_configs:
+      - targets: ['localhost:9509']
+    scrape_interval: 60s
+    scrape_timeout: 30s
+```
+
+## Complete Configuration
+
+<CodeGroup>
+```yaml Basic
+global:
+  scrape_interval: 60s
+  evaluation_interval: 60s
+  scrape_timeout: 30s
+
+scrape_configs:
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  - job_name: 'storagebox-exporter'
+    static_configs:
+      - targets: ['localhost:9509']
+    scrape_interval: 60s
+    scrape_timeout: 30s
+```
+
+```yaml Docker Compose
+global:
+  scrape_interval: 60s
+  evaluation_interval: 60s
+  scrape_timeout: 30s
+
+scrape_configs:
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  - job_name: 'storagebox-exporter'
+    static_configs:
+      - targets: ['storagebox-exporter:9509']
+    scrape_interval: 60s
+    scrape_timeout: 30s
+```
+
+```yaml Kubernetes
+global:
+  scrape_interval: 60s
+  evaluation_interval: 60s
+
+scrape_configs:
+  - job_name: 'storagebox-exporter'
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names:
+            - monitoring
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app]
+        action: keep
+        regex: storagebox-exporter
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_container_port_number]
+        action: keep
+        regex: 9509
+    scrape_interval: 60s
+    scrape_timeout: 30s
+```
+
+```yaml Multiple Exporters
+global:
+  scrape_interval: 60s
+  evaluation_interval: 60s
+
+scrape_configs:
+  - job_name: 'storagebox-primary'
+    static_configs:
+      - targets: ['exporter1:9509']
+        labels:
+          environment: 'production'
+          region: 'eu-central'
+    scrape_interval: 60s
+    scrape_timeout: 30s
+
+  - job_name: 'storagebox-backup'
+    static_configs:
+      - targets: ['exporter2:9509']
+        labels:
+          environment: 'production'
+          region: 'us-east'
+    scrape_interval: 60s
+    scrape_timeout: 30s
+```
+
+```yaml With Relabeling
+scrape_configs:
+  - job_name: 'storagebox-exporter'
+    static_configs:
+      - targets: ['localhost:9509']
+        labels:
+          environment: 'production'
+          team: 'platform'
+    scrape_interval: 60s
+    scrape_timeout: 30s
+    metric_relabel_configs:
+      # Add environment label to all metrics
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '([^:]+)(?::\\d+)?'
+        replacement: '$1'
+      # Drop cache metrics if not needed
+      - source_labels: [__name__]
+        regex: 'storagebox_exporter_cache.*'
+        action: drop
+```
+</CodeGroup>
+
+## Configuration Parameters
+
+### Scrape Intervals
+
+Recommended intervals based on use case:
+
+<Tabs>
+  <Tab title="Production (Recommended)">
+    ```yaml
+    scrape_interval: 60s  # Every minute
+    scrape_timeout: 30s   # 30 second timeout
+    ```
+
+    Suitable for most production environments. Balances data freshness with API rate limits.
+  </Tab>
+
+  <Tab title="High Frequency">
+    ```yaml
+    scrape_interval: 30s  # Every 30 seconds
+    scrape_timeout: 15s   # 15 second timeout
+    ```
+
+    For critical storage monitoring. Consider enabling caching in the exporter.
+  </Tab>
+
+  <Tab title="Low Frequency">
+    ```yaml
+    scrape_interval: 5m   # Every 5 minutes
+    scrape_timeout: 30s   # 30 second timeout
+    ```
+
+    For development or when API rate limits are a concern.
+  </Tab>
+</Tabs>
+
+<Warning>
+  Setting `scrape_interval` too low may trigger Hetzner API rate limits. Use 60s or higher for production.
+</Warning>
+
+### Global Settings
+
+```yaml
+global:
+  # How frequently to scrape targets by default
+  scrape_interval: 60s
+
+  # How frequently to evaluate rules
+  evaluation_interval: 60s
+
+  # Default timeout for scrape requests
+  scrape_timeout: 30s
+
+  # External labels added to any time series
+  external_labels:
+    cluster: 'production'
+    region: 'eu-central-1'
+```
+
+## Service Discovery
+
+### Static Targets
+
+Simplest method for known endpoints:
+
+```yaml
+scrape_configs:
+  - job_name: 'storagebox-exporter'
+    static_configs:
+      - targets:
+          - 'exporter1.example.com:9509'
+          - 'exporter2.example.com:9509'
+        labels:
+          environment: 'production'
+```
+
+### File-based Discovery
+
+Dynamic target management without reloading Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: 'storagebox-exporter'
+    file_sd_configs:
+      - files:
+          - 'targets/storagebox-*.json'
+        refresh_interval: 5m
+```
+
+Target file (`targets/storagebox-prod.json`):
+```json
+[
+  {
+    "targets": ["exporter1:9509", "exporter2:9509"],
+    "labels": {
+      "environment": "production",
+      "team": "platform"
+    }
+  }
+]
+```
+
+### Kubernetes Service Discovery
+
+Automatic discovery using Kubernetes API:
+
+```yaml
+scrape_configs:
+  - job_name: 'storagebox-exporter'
+    kubernetes_sd_configs:
+      - role: endpoints
+        namespaces:
+          names:
+            - monitoring
+    relabel_configs:
+      # Keep only storagebox-exporter service
+      - source_labels: [__meta_kubernetes_service_name]
+        action: keep
+        regex: storagebox-exporter
+      # Use pod name as instance label
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: instance
+      # Add namespace label
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+```
+
+### DNS Service Discovery
+
+Discover targets via DNS SRV records:
+
+```yaml
+scrape_configs:
+  - job_name: 'storagebox-exporter'
+    dns_sd_configs:
+      - names:
+          - '_exporter._tcp.monitoring.svc.cluster.local'
+        type: 'SRV'
+        refresh_interval: 30s
+```
+
+## Metric Relabeling
+
+### Add Custom Labels
+
+```yaml
+metric_relabel_configs:
+  # Add datacenter label
+  - target_label: datacenter
+    replacement: 'dc1'
+  
+  # Extract region from instance
+  - source_labels: [instance]
+    regex: '.*\\.(eu|us)-.*'
+    target_label: region
+    replacement: '$1'
+```
+
+### Drop Unnecessary Metrics
+
+```yaml
+metric_relabel_configs:
+  # Drop cache metrics
+  - source_labels: [__name__]
+    regex: 'storagebox_exporter_cache.*'
+    action: drop
+  
+  # Keep only specific storage boxes
+  - source_labels: [id]
+    regex: '(12345|67890)'
+    action: keep
+```
+
+### Rename Labels
+
+```yaml
+metric_relabel_configs:
+  # Rename 'id' to 'storagebox_id'
+  - source_labels: [id]
+    target_label: storagebox_id
+  - regex: 'id'
+    action: labeldrop
+```
+
+## Recording Rules
+
+Pre-compute frequently used queries:
+
+```yaml
+groups:
+  - name: storagebox_recording_rules
+    interval: 60s
+    rules:
+      # Calculate disk usage percentage
+      - record: storagebox:disk_usage:percent
+        expr: |
+          (storagebox_disk_usage_bytes / storagebox_disk_quota_bytes) * 100
+
+      # Calculate free space
+      - record: storagebox:disk_free:bytes
+        expr: |
+          storagebox_disk_quota_bytes - storagebox_disk_usage_bytes
+
+      # Calculate snapshot overhead percentage
+      - record: storagebox:snapshot_overhead:percent
+        expr: |
+          (storagebox_disk_usage_snapshots_bytes / storagebox_disk_usage_bytes) * 100
+
+      # Aggregate total usage across all boxes
+      - record: storagebox:total_usage:bytes
+        expr: |
+          sum(storagebox_disk_usage_bytes)
+
+      # Aggregate total quota across all boxes
+      - record: storagebox:total_quota:bytes
+        expr: |
+          sum(storagebox_disk_quota_bytes)
+```
+
+## Alerting Rules
+
+Define alerts for storage monitoring:
+
+```yaml
+groups:
+  - name: storagebox_alerts
+    interval: 60s
+    rules:
+      # Alert when disk usage exceeds 80%
+      - alert: StorageBoxHighUsage
+        expr: |
+          (storagebox_disk_usage_bytes / storagebox_disk_quota_bytes) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          component: storage
+        annotations:
+          summary: "Storage Box {{ $labels.name }} ({{ $labels.id }}) high usage"
+          description: "Storage Box {{ $labels.name }} is {{ $value | humanizePercentage }} full"
+
+      # Alert when disk usage exceeds 90%
+      - alert: StorageBoxCriticalUsage
+        expr: |
+          (storagebox_disk_usage_bytes / storagebox_disk_quota_bytes) * 100 > 90
+        for: 5m
+        labels:
+          severity: critical
+          component: storage
+        annotations:
+          summary: "Storage Box {{ $labels.name }} ({{ $labels.id }}) critical usage"
+          description: "Storage Box {{ $labels.name }} is {{ $value | humanizePercentage }} full. Immediate action required."
+
+      # Alert when exporter is down
+      - alert: StorageBoxExporterDown
+        expr: |
+          storagebox_exporter_up == 0
+        for: 5m
+        labels:
+          severity: critical
+          component: monitoring
+        annotations:
+          summary: "Storage Box Exporter is down"
+          description: "The Storage Box Exporter has been down for more than 5 minutes"
+
+      # Alert on scrape errors
+      - alert: StorageBoxScrapeErrors
+        expr: |
+          rate(storagebox_exporter_scrape_errors_total[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: monitoring
+        annotations:
+          summary: "Storage Box Exporter scrape errors detected"
+          description: "The exporter is experiencing scrape errors ({{ $value }} errors/sec)"
+
+      # Alert on high snapshot overhead
+      - alert: StorageBoxHighSnapshotOverhead
+        expr: |
+          (storagebox_disk_usage_snapshots_bytes / storagebox_disk_usage_bytes) * 100 > 50
+        for: 30m
+        labels:
+          severity: warning
+          component: storage
+        annotations:
+          summary: "Storage Box {{ $labels.name }} has high snapshot overhead"
+          description: "Snapshots consume {{ $value | humanizePercentage }} of total storage"
+```
+
+## Storage and Retention
+
+### TSDB Configuration
+
+```yaml
+# Command line flags
+--storage.tsdb.path=/prometheus
+--storage.tsdb.retention.time=30d
+--storage.tsdb.retention.size=50GB
+```
+
+In Docker Compose:
+```yaml
+command:
+  - '--config.file=/etc/prometheus/prometheus.yml'
+  - '--storage.tsdb.path=/prometheus'
+  - '--storage.tsdb.retention.time=30d'
+  - '--storage.tsdb.retention.size=50GB'
+  - '--web.enable-lifecycle'
+```
+
+<Tabs>
+  <Tab title="Small Deployment">
+    ```bash
+    --storage.tsdb.retention.time=15d
+    --storage.tsdb.retention.size=10GB
+    ```
+    Suitable for 1-5 storage boxes
+  </Tab>
+
+  <Tab title="Medium Deployment">
+    ```bash
+    --storage.tsdb.retention.time=30d
+    --storage.tsdb.retention.size=50GB
+    ```
+    Suitable for 5-20 storage boxes
+  </Tab>
+
+  <Tab title="Large Deployment">
+    ```bash
+    --storage.tsdb.retention.time=90d
+    --storage.tsdb.retention.size=100GB
+    ```
+    Suitable for 20+ storage boxes
+  </Tab>
+</Tabs>
+
+## Remote Write Configuration
+
+Send metrics to remote storage:
+
+```yaml
+remote_write:
+  - url: "https://prometheus.example.com/api/v1/write"
+    queue_config:
+      capacity: 10000
+      max_shards: 5
+      min_shards: 1
+      max_samples_per_send: 500
+      batch_send_deadline: 5s
+    write_relabel_configs:
+      # Only send storagebox metrics
+      - source_labels: [__name__]
+        regex: 'storagebox.*'
+        action: keep
+```
+
+## Testing Configuration
+
+<Steps>
+  <Step title="Validate syntax">
+    ```bash
+    promtool check config prometheus.yml
+    ```
+  </Step>
+
+  <Step title="Test scraping">
+    ```bash
+    # Query targets API
+    curl http://localhost:9090/api/v1/targets
+
+    # Check specific target
+    curl http://localhost:9090/api/v1/targets | jq '.data.activeTargets[] | select(.labels.job=="storagebox-exporter")'
+    ```
+  </Step>
+
+  <Step title="Verify metrics">
+    ```bash
+    # Query metrics
+    curl http://localhost:9090/api/v1/query?query=storagebox_disk_usage_bytes
+
+    # Check if metrics are being scraped
+    curl 'http://localhost:9090/api/v1/query?query=up{job="storagebox-exporter"}'
+    ```
+  </Step>
+
+  <Step title="Reload configuration">
+    ```bash
+    # Send SIGHUP to reload
+    curl -X POST http://localhost:9090/-/reload
+
+    # Or restart Prometheus
+    docker-compose restart prometheus
+    ```
+  </Step>
+</Steps>
+
+## Performance Optimization
+
+### Reduce Cardinality
+
+```yaml
+metric_relabel_configs:
+  # Drop high-cardinality labels if not needed
+  - regex: '(server|username)'
+    action: labeldrop
+```
+
+### Optimize Scrape Intervals
+
+```yaml
+# Use different intervals for different metrics
+scrape_configs:
+  - job_name: 'storagebox-critical'
+    static_configs:
+      - targets: ['exporter:9509']
+    scrape_interval: 30s  # Critical metrics
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'storagebox_disk_(usage|quota)_bytes'
+        action: keep
+
+  - job_name: 'storagebox-info'
+    static_configs:
+      - targets: ['exporter:9509']
+    scrape_interval: 5m   # Info metrics
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'storagebox_(info|access|protection).*'
+        action: keep
+```
+
+## Troubleshooting
+
+### Check Target Status
+
+```bash
+# View all targets
+curl http://localhost:9090/api/v1/targets | jq '.data.activeTargets'
+
+# Check specific target health
+curl http://localhost:9090/api/v1/targets | jq '.data.activeTargets[] | select(.labels.job=="storagebox-exporter") | {health: .health, lastScrape: .lastScrape, lastError: .lastError}'
+```
+
+### View Configuration
+
+```bash
+# Current configuration
+curl http://localhost:9090/api/v1/status/config
+
+# Runtime information
+curl http://localhost:9090/api/v1/status/runtimeinfo
+```
+
+### Common Issues
+
+<AccordionGroup>
+  <Accordion title="Target shows as down">
+    Check network connectivity:
+    ```bash
+    # From Prometheus container
+    docker exec prometheus wget -O- http://storagebox-exporter:9509/metrics
+    ```
+
+    Verify the target is healthy:
+    ```bash
+    curl http://storagebox-exporter:9509/health
+    ```
+  </Accordion>
+
+  <Accordion title="Scrape timeout">
+    Increase the timeout:
+    ```yaml
+    scrape_timeout: 45s  # Increase from 30s
+    ```
+
+    Or enable caching in the exporter to reduce response time.
+  </Accordion>
+
+  <Accordion title="Missing metrics">
+    Check if the exporter is exposing metrics:
+    ```bash
+    curl http://localhost:9509/metrics | grep storagebox
+    ```
+
+    Verify relabeling isn't dropping metrics:
+    ```bash
+    promtool check config prometheus.yml
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Alerting Rules" icon="bell" href="/monitoring/alerting">
+    Set up alerts for storage thresholds
+  </Card>
+
+  <Card title="Grafana Dashboard" icon="chart-line" href="/monitoring/grafana-dashboard">
+    Visualize metrics in Grafana
+  </Card>
+</CardGroup>

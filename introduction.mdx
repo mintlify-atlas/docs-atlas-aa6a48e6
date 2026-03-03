@@ -1,0 +1,212 @@
+---
+title: Introduction
+description: Modern Prometheus exporter for monitoring Hetzner Storage Box with comprehensive metrics and Grafana dashboards
+---
+
+<img src="https://cdn.crstian.me/storage-box-exporter-logo.png" alt="Storage Box Exporter Logo" width="200" />
+
+## Welcome to Prometheus Storage Box Exporter
+
+A production-ready Prometheus exporter for [Hetzner Storage Box](https://www.hetzner.com/storage/storage-box) that provides comprehensive monitoring with 15+ metrics, multi-architecture support, and a beautiful Grafana dashboard.
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get up and running in minutes with Docker, Kubernetes, or binary installation
+  </Card>
+  <Card title="Metrics Reference" icon="chart-line" href="/metrics/overview">
+    Explore all 15+ metrics for storage, access settings, and protection status
+  </Card>
+  <Card title="Configuration" icon="gear" href="/configuration/environment-variables">
+    Configure the exporter with environment variables, flags, and optional caching
+  </Card>
+  <Card title="Grafana Dashboard" icon="chart-bar" href="/monitoring/grafana-dashboard">
+    Import the pre-built 21-panel dashboard for instant visibility
+  </Card>
+</CardGroup>
+
+## Why This Exporter?
+
+Monitoring your Hetzner Storage Box infrastructure shouldn't be complicated. This exporter provides everything you need in one package:
+
+<CardGroup cols={3}>
+  <Card title="15+ Metrics" icon="database">
+    Storage usage, access settings, snapshots, and protection status
+  </Card>
+  <Card title="Multi-Architecture" icon="microchip">
+    Docker images for amd64 and arm64 with automatic platform detection
+  </Card>
+  <Card title="Kubernetes Ready" icon="dharmachakra">
+    Pre-built manifests with ServiceMonitor for Prometheus Operator
+  </Card>
+  <Card title="Lightweight" icon="feather">
+    Under 50MB memory usage with efficient API usage
+  </Card>
+  <Card title="Grafana Dashboard" icon="chart-mixed">
+    21-panel dashboard with gauges, graphs, and detailed tables
+  </Card>
+  <Card title="Production Ready" icon="shield-check">
+    Health checks, structured logging, and graceful shutdown
+  </Card>
+</CardGroup>
+
+## Key Features
+
+### Comprehensive Metrics Coverage
+
+Monitor every aspect of your storage boxes:
+
+- **Storage Metrics**: Quota, usage, data files, and snapshot consumption
+- **Access Settings**: SSH, Samba, WebDAV, and ZFS status tracking
+- **Protection Status**: Snapshot plans and delete protection monitoring
+- **System Information**: Server location, storage type, and creation timestamps
+- **Exporter Health**: Scrape duration, errors, and cache performance
+
+### All-in-One Solution
+
+Everything you need is included:
+
+<Tabs>
+  <Tab title="Docker">
+    ```bash
+    docker run -d \
+      --name storagebox-exporter \
+      -p 9509:9509 \
+      -e HETZNER_TOKEN="your-api-token" \
+      ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+    ```
+  </Tab>
+  <Tab title="Kubernetes">
+    ```bash
+    kubectl apply -f k8s/
+    ```
+    Includes Deployment, Service, Secret, and ServiceMonitor manifests
+  </Tab>
+  <Tab title="Binary">
+    ```bash
+    export HETZNER_TOKEN="your-api-token"
+    ./prometheus-storagebox-exporter
+    ```
+  </Tab>
+</Tabs>
+
+### Production-Grade Architecture
+
+<Note>
+Built with Go using the official Prometheus client library, following best practices for exporters.
+</Note>
+
+- **Secure Authentication**: Bearer token auth with support for file-based tokens (ideal for NixOS and secret management)
+- **Structured Logging**: JSON output with configurable log levels (debug, info, warn, error)
+- **Health Checks**: `/health` endpoint for container orchestration
+- **Graceful Shutdown**: Proper signal handling and connection draining
+- **Optional Caching**: Reduce API calls when needed (disabled by default following Prometheus best practices)
+
+## Dashboard Preview
+
+<img src="https://cdn.crstian.me/storagebox-dashboard.png" alt="Grafana Dashboard" width="800" />
+
+The included Grafana dashboard provides:
+
+- **Overview Panels**: Disk usage gauges and space distribution pie charts
+- **Time Series Graphs**: Historical trends for usage, growth rate, and capacity
+- **Access Status**: Visual indicators for all access protocols
+- **Detailed Tables**: Complete storage box information at a glance
+- **Multi-Box Support**: Variables to filter by specific boxes or view all
+
+## How It Works
+
+<Steps>
+  <Step title="API Authentication">
+    The exporter authenticates with the Hetzner Cloud API using a read-only bearer token
+  </Step>
+  <Step title="Data Collection">
+    On each Prometheus scrape, the exporter fetches storage box data from the Hetzner API
+  </Step>
+  <Step title="Metric Transformation">
+    Storage box information is transformed into Prometheus metrics with appropriate labels
+  </Step>
+  <Step title="Metrics Exposure">
+    Metrics are exposed on `/metrics` endpoint in Prometheus text format
+  </Step>
+  <Step title="Visualization">
+    Prometheus scrapes and stores metrics, Grafana visualizes them on dashboards
+  </Step>
+</Steps>
+
+## What You'll Monitor
+
+Here's a quick overview of the metrics categories:
+
+### Core Storage Metrics
+
+Track storage consumption and capacity:
+
+```promql
+# Disk usage percentage
+(storagebox_disk_usage_bytes / storagebox_disk_quota_bytes) * 100
+
+# Snapshot overhead
+storagebox_disk_usage_snapshots_bytes
+
+# Available space
+storagebox_disk_quota_bytes - storagebox_disk_usage_bytes
+```
+
+### Access Configuration
+
+Monitor which protocols are enabled:
+
+```promql
+# Count boxes with SSH enabled
+count(storagebox_access_ssh_enabled == 1)
+
+# Externally reachable boxes
+storagebox_reachable_externally
+```
+
+### Protection Status
+
+Ensure backup policies are in place:
+
+```promql
+# Boxes without snapshot plans
+count(storagebox_snapshot_plan_enabled == 0)
+
+# Delete protection status
+storagebox_protection_delete
+```
+
+## Get Started
+
+<CardGroup cols={2}>
+  <Card title="Quick Start Guide" icon="play" href="/quickstart">
+    Follow our step-by-step guide to deploy in minutes
+  </Card>
+  <Card title="View on GitHub" icon="github" href="https://github.com/crstian19/prometheus-storagebox-exporter">
+    Explore the source code and contribute
+  </Card>
+</CardGroup>
+
+<Note>
+**Prerequisites**: You'll need a Hetzner API token with read permissions. See the [Quick Start](/quickstart) guide for details.
+</Note>
+
+## Community & Support
+
+<CardGroup cols={3}>
+  <Card title="Report Issues" icon="bug" href="https://github.com/crstian19/prometheus-storagebox-exporter/issues">
+    Found a bug? Let us know
+  </Card>
+  <Card title="Request Features" icon="lightbulb" href="https://github.com/crstian19/prometheus-storagebox-exporter/issues/new?template=feature_request.md">
+    Suggest new capabilities
+  </Card>
+  <Card title="Security" icon="shield-halved" href="https://github.com/crstian19/prometheus-storagebox-exporter/security">
+    Report vulnerabilities
+  </Card>
+</CardGroup>
+
+---
+
+<Note>
+This exporter is built with love from Spain for the Prometheus and Hetzner communities. If it helps you, consider giving it a star on GitHub!
+</Note>

@@ -1,0 +1,345 @@
+---
+title: Architecture
+description: Understand the design and architecture of the Storage Box Exporter
+---
+
+## Overview
+
+The Prometheus Hetzner Storage Box Exporter is a modern Go application that collects metrics from the Hetzner API and exposes them in Prometheus format. It uses a clean, modular architecture designed for reliability, performance, and maintainability.
+
+## System Architecture
+
+### Data Flow Diagram
+
+The exporter follows a straightforward request-response pattern:
+
+```
+┌─────────────────┐
+│  Prometheus     │
+│  Scrapes        │
+│  /metrics       │
+└────────┬────────┘
+         │ HTTP GET
+         ▼
+┌─────────────────────────────┐
+│  Exporter HTTP Server       │
+│  (Port 9509)                │
+└────────┬────────────────────┘
+         │
+         ▼
+┌─────────────────────────────┐
+│  Prometheus Collector       │
+│  - Collect() implementation │
+│  - Metric definitions       │
+└────────┬────────────────────┘
+         │
+         ▼
+┌─────────────────────────────┐
+│  Hetzner API Client         │
+│  - ListStorageBoxes()       │
+│  - HTTP client with retry   │
+│  - Bearer token auth        │
+└────────┬────────────────────┘
+         │ HTTPS GET
+         ▼
+┌─────────────────────────────┐
+│  Hetzner API                │
+│  api.hetzner.com/v1         │
+│  /storage_boxes             │
+└─────────────────────────────┘
+```
+
+### Component Structure
+
+The project follows a clean architecture with clear separation of concerns:
+
+```
+prometheus-storagebox-exporter/
+├── main.go                 # Entry point, HTTP server, CLI flags
+├── internal/
+│   ├── collector/
+│   │   └── storagebox.go  # Prometheus collector implementation
+│   ├── hetzner/
+│   │   └── client.go      # Hetzner API client
+│   └── config/
+│       └── config.go      # Configuration handling
+├── go.mod                  # Go module definition
+├── go.sum                  # Go dependencies
+├── Dockerfile              # Multi-stage Docker build
+├── docker-compose.yml      # Docker Compose example
+├── .github/workflows/      # CI/CD pipelines
+└── DESIGN.md              # Architecture documentation
+```
+
+## Core Components
+
+### 1. Hetzner API Client
+
+**Location:** `internal/hetzner/client.go`
+
+**Responsibilities:**
+- HTTP client configuration with timeouts
+- Bearer token authentication
+- API request/response handling
+- Error handling and retries
+- Data structure definitions
+
+**Key Types:**
+
+```go
+type Client struct {
+    httpClient *http.Client
+    token      string
+    baseURL    string
+}
+
+type StorageBox struct {
+    ID       int64
+    Name     string
+    Username string
+    Status   string
+    Server   string
+    Location Location
+    Stats    Stats
+    AccessSettings AccessSettings
+    // ... other fields
+}
+
+type Stats struct {
+    Size          int64  // Total usage in bytes
+    SizeData      int64  // Data usage in bytes
+    SizeSnapshots int64  // Snapshot usage in bytes
+}
+```
+
+**Main Methods:**
+- `NewClient(token string) *Client` - Creates a new API client
+- `ListStorageBoxes(ctx context.Context) ([]StorageBox, error)` - Fetches all storage boxes
+
+### 2. Prometheus Collector
+
+**Location:** `internal/collector/storagebox.go`
+
+**Responsibilities:**
+- Implement `prometheus.Collector` interface
+- Define all metrics with appropriate types
+- Fetch data from Hetzner API client
+- Update metrics with current values
+- Handle collection errors gracefully
+
+**Implementation:**
+- `Describe()` - Register metric descriptors with Prometheus
+- `Collect()` - Fetch data and update metrics on each scrape
+
+### 3. Configuration Manager
+
+**Location:** `internal/config/config.go`
+
+**Environment Variables:**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `HETZNER_TOKEN` | *required* | Hetzner API token |
+| `HETZNER_TOKEN_FILE` | *optional* | Path to file containing API token |
+| `LISTEN_ADDRESS` | `:9509` | HTTP server address |
+| `METRICS_PATH` | `/metrics` | Metrics endpoint path |
+| `LOG_LEVEL` | `info` | Logging level |
+| `CACHE_TTL` | `0` | Cache TTL in seconds (0=disabled) |
+
+**Command-line Flags:**
+- `--listen-address` - Override listen address
+- `--metrics-path` - Override metrics path
+- `--log-level` - Override log level
+- `--version` - Show version and exit
+- `--cache-ttl` - Enable caching (optional)
+
+### 4. Main Application
+
+**Location:** `main.go`
+
+**Responsibilities:**
+- Parse configuration from environment and flags
+- Initialize Hetzner API client with authentication
+- Register Prometheus collector
+- Start HTTP server on configured port
+- Graceful shutdown handling
+- Provide health check endpoint
+
+**HTTP Endpoints:**
+- `GET /metrics` - Prometheus metrics in text format
+- `GET /health` - Health check (returns 200 OK)
+- `GET /` - Landing page with exporter information
+
+## Metrics Architecture
+
+### Core Storage Metrics
+
+These metrics track storage usage and quota:
+
+| Metric | Type | Labels |
+|--------|------|--------|
+| `storagebox_disk_quota_bytes` | Gauge | id, name, server, location |
+| `storagebox_disk_usage_bytes` | Gauge | id, name, server, location |
+| `storagebox_disk_usage_data_bytes` | Gauge | id, name, server, location |
+| `storagebox_disk_usage_snapshots_bytes` | Gauge | id, name, server, location |
+
+### Enhanced Metrics
+
+Additional metrics leveraging the modern Hetzner API:
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `storagebox_info` | Info | Storage box metadata |
+| `storagebox_status` | Gauge | 1=active, 0=inactive |
+| `storagebox_access_ssh_enabled` | Gauge | SSH access status |
+| `storagebox_access_samba_enabled` | Gauge | Samba/CIFS access status |
+| `storagebox_access_webdav_enabled` | Gauge | WebDAV access status |
+| `storagebox_snapshot_plan_enabled` | Gauge | Snapshot plan status |
+| `storagebox_protection_delete` | Gauge | Delete protection status |
+| `storagebox_created_timestamp` | Gauge | Creation timestamp |
+
+### Exporter Metrics
+
+Self-monitoring metrics:
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `storagebox_exporter_scrape_duration_seconds` | Gauge | Scrape duration |
+| `storagebox_exporter_scrape_errors_total` | Counter | Total errors |
+| `storagebox_exporter_up` | Gauge | Exporter health |
+| `storagebox_exporter_cache_hits_total` | Counter | Cache hits |
+| `storagebox_exporter_cache_misses_total` | Counter | Cache misses |
+
+## Error Handling Strategy
+
+### API Client Errors
+
+- **Network errors:** Retry with exponential backoff
+- **Authentication errors (401):** Log error and exit (invalid token)
+- **Forbidden errors (403):** Log error (insufficient permissions)
+- **Rate limiting (429):** Respect rate limits, add delays
+- **Timeout:** Configurable timeout per request
+
+### Collector Errors
+
+- **API failures:** Log error, return stale metrics if cached
+- **Partial failures:** Continue collecting available metrics
+- **Invalid data:** Log warning, skip invalid entries
+
+## Security Considerations
+
+### API Token Protection
+
+<Steps>
+  <Step title="Never log the token">
+    The application ensures API tokens are never written to logs or error messages.
+  </Step>
+  
+  <Step title="Use environment variables">
+    Tokens are loaded from environment variables (`HETZNER_TOKEN`) or secure files (`HETZNER_TOKEN_FILE`).
+  </Step>
+  
+  <Step title="Read-only permissions">
+    The exporter only requires read permissions on the Hetzner API.
+  </Step>
+</Steps>
+
+### Container Security
+
+- **Minimal base image:** Uses `scratch` base image with no OS utilities
+- **No shell access:** Container has no shell or debugging tools
+- **Non-root user:** Runs as user 65534 (nobody)
+- **HTTPS only:** All API calls use TLS encryption
+- **Certificate validation:** Validates Hetzner API TLS certificates
+
+## Performance Optimization
+
+### Design Principles
+
+1. **Optional caching:** Cache API responses with configurable TTL (disabled by default)
+2. **Concurrent collection:** Use goroutines for parallel API calls when multiple storage boxes exist
+3. **Memory efficiency:** Target memory footprint under 50MB
+4. **API rate limiting:** Respect Hetzner API rate limits
+5. **Connection pooling:** Reuse HTTP connections to reduce overhead
+
+### Caching Strategy
+
+<Info>
+Caching is **disabled by default** following Prometheus best practices. Use `scrape_interval` in Prometheus configuration instead of caching for most use cases.
+</Info>
+
+Caching should only be enabled when:
+- Multiple Prometheus instances scrape the same exporter
+- Rate limiting is a concern
+- Testing/development environments require reduced API calls
+
+Enable caching:
+
+```bash
+export CACHE_TTL=60
+export CACHE_MAX_SIZE=1048576
+./prometheus-storagebox-exporter
+```
+
+## Modern API Advantages
+
+This exporter uses the modern Hetzner Cloud API instead of the deprecated Robot API:
+
+| Feature | Modern API | Robot API (deprecated) |
+|---------|------------|------------------------|
+| **Base URL** | `api.hetzner.com/v1` | `robot-ws.your-server.de` |
+| **Authentication** | Bearer tokens | Basic Auth |
+| **Deprecation** | Supported | Removed July 30, 2025 |
+| **Data structure** | Rich metadata | Limited information |
+| **Future-proof** | Yes | No |
+
+## Dependencies
+
+### Core Dependencies
+
+- `github.com/prometheus/client_golang` - Prometheus client library for Go
+- `github.com/spf13/pflag` - POSIX/GNU-style command-line flag parsing
+
+### Development Dependencies
+
+- `golangci-lint` - Comprehensive Go linter
+- `goreleaser` - Release automation tool
+- GitHub Actions - CI/CD platform
+
+## Logging and Observability
+
+### Structured Logging
+
+The exporter uses structured logging with multiple levels:
+
+- `debug` - Detailed API requests/responses
+- `info` - Startup, configuration, regular operations
+- `warn` - Recoverable errors, retries
+- `error` - Critical failures
+
+Set the log level:
+
+```bash
+export LOG_LEVEL=debug
+./prometheus-storagebox-exporter
+```
+
+### Health Checks
+
+The `/health` endpoint provides a simple health check for orchestration platforms:
+
+```bash
+curl http://localhost:9509/health
+# Returns: 200 OK
+```
+
+Use in Kubernetes:
+
+```yaml
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 9509
+  initialDelaySeconds: 10
+  periodSeconds: 30
+```

@@ -1,0 +1,479 @@
+---
+title: Common Issues
+description: Solutions to frequently encountered problems with the Storage Box Exporter
+---
+
+This page covers common issues you may encounter when running the Prometheus Storage Box Exporter and their solutions.
+
+## Authentication & Authorization
+
+<Accordion title="Error: HETZNER_TOKEN or HETZNER_TOKEN_FILE environment variable is required">
+  **Cause:** The exporter requires a Hetzner API token to authenticate with the Hetzner Cloud API, but neither token configuration method was provided.
+
+  **Solution:**
+
+  Choose one of the following methods to provide your API token:
+
+  **Option 1: Direct environment variable**
+  ```bash
+  export HETZNER_TOKEN="your-api-token-here"
+  ./prometheus-storagebox-exporter
+  ```
+
+  **Option 2: Token file (recommended for NixOS and production)**
+  ```bash
+  echo "your-api-token-here" > /run/secrets/hetzner-token
+  chmod 600 /run/secrets/hetzner-token
+  export HETZNER_TOKEN_FILE="/run/secrets/hetzner-token"
+  ./prometheus-storagebox-exporter
+  ```
+
+  **Docker:**
+  ```bash
+  docker run -d \
+    -e HETZNER_TOKEN="your-api-token-here" \
+    -p 9509:9509 \
+    ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+  ```
+
+  <Note>
+    Obtain your API token from the [Hetzner Cloud Console](https://console.hetzner.cloud/) under **Security** → **API Tokens**. Ensure it has at least **Read** permissions.
+  </Note>
+</Accordion>
+
+<Accordion title="Error: cannot specify both HETZNER_TOKEN and HETZNER_TOKEN_FILE">
+  **Cause:** You've configured both the `HETZNER_TOKEN` environment variable and the `HETZNER_TOKEN_FILE` environment variable (or flags) simultaneously.
+
+  **Solution:**
+
+  Choose only **one** token configuration method:
+
+  ```bash
+  # ✅ Correct: Use direct token
+  export HETZNER_TOKEN="your-api-token-here"
+  unset HETZNER_TOKEN_FILE
+
+  # OR
+
+  # ✅ Correct: Use token file
+  export HETZNER_TOKEN_FILE="/run/secrets/hetzner-token"
+  unset HETZNER_TOKEN
+  ```
+
+  **Verify configuration:**
+  ```bash
+  # Check which variables are set
+  env | grep HETZNER
+  ```
+</Accordion>
+
+<Accordion title="Error: API request failed with status 401 (Unauthorized)">
+  **Cause:** Your API token is invalid, has expired, or was incorrectly copied.
+
+  **Solution:**
+
+  1. **Generate a new API token:**
+     - Log in to [Hetzner Cloud Console](https://console.hetzner.cloud/)
+     - Navigate to **Security** → **API Tokens**
+     - Click **Generate API Token**
+     - Select **Read** permissions (minimum required)
+     - Copy the token immediately (it won't be shown again)
+
+  2. **Update your configuration:**
+     ```bash
+     export HETZNER_TOKEN="new-token-here"
+     ```
+
+  3. **Restart the exporter**
+
+  <Warning>
+    API tokens are only shown once during creation. If you lose it, you must generate a new one.
+  </Warning>
+</Accordion>
+
+<Accordion title="Error: API request failed with status 403 (Forbidden)">
+  **Cause:** Your API token doesn't have sufficient permissions to access storage box information.
+
+  **Solution:**
+
+  1. Verify your token has **Read** permissions in the Hetzner Cloud Console
+  2. If permissions are correct but the error persists, generate a new token with explicit **Read** permissions
+  3. Some operations may require additional permissions - check the Hetzner API documentation
+
+  **Check token permissions:**
+  - Go to **Security** → **API Tokens** in Hetzner Cloud Console
+  - Find your token in the list
+  - Verify the **Permissions** column shows "Read" or "Read & Write"
+</Accordion>
+
+## API & Network Errors
+
+<Accordion title="Error: API request failed with status 429 (Rate Limited)">
+  **Cause:** You've exceeded the Hetzner API rate limits. This can occur when:
+  - Scraping too frequently
+  - Multiple Prometheus instances scraping the same exporter
+  - Running the exporter multiple times with the same token
+
+  **Solution:**
+
+  **Option 1: Adjust Prometheus scrape interval (recommended)**
+  ```yaml
+  # prometheus.yml
+  scrape_configs:
+    - job_name: 'storagebox-exporter'
+      scrape_interval: 5m  # Increase interval
+      scrape_timeout: 30s
+      static_configs:
+        - targets: ['localhost:9509']
+  ```
+
+  **Option 2: Enable caching**
+  ```bash
+  export CACHE_TTL=300  # Cache for 5 minutes
+  export CACHE_MAX_SIZE=5242880  # 5MB limit
+  ./prometheus-storagebox-exporter
+  ```
+
+  <Note>
+    The Hetzner API has generous rate limits. Rate limiting typically indicates configuration issues rather than normal usage.
+  </Note>
+</Accordion>
+
+<Accordion title="Error: context deadline exceeded / timeout">
+  **Cause:** The API request took longer than the configured timeout (default 30 seconds), often due to network issues or Hetzner API slowness.
+
+  **Solution:**
+
+  1. **Check network connectivity:**
+     ```bash
+     # Test connectivity to Hetzner API
+     curl -I https://api.hetzner.cloud/v1/storage_boxes
+     ```
+
+  2. **Verify DNS resolution:**
+     ```bash
+     nslookup api.hetzner.cloud
+     ```
+
+  3. **Check firewall rules:**
+     - Ensure outbound HTTPS (port 443) is allowed
+     - Verify no proxy is blocking requests
+
+  4. **Increase Prometheus scrape timeout:**
+     ```yaml
+     scrape_configs:
+       - job_name: 'storagebox-exporter'
+         scrape_timeout: 45s  # Increase from default 30s
+     ```
+</Accordion>
+
+<Accordion title="Error: connection refused / no route to host">
+  **Cause:** Network connectivity issues preventing the exporter from reaching the Hetzner API.
+
+  **Solution:**
+
+  1. **Verify internet connectivity:**
+     ```bash
+     ping -c 3 api.hetzner.cloud
+     ```
+
+  2. **Check DNS resolution:**
+     ```bash
+     dig api.hetzner.cloud
+     ```
+
+  3. **Test HTTPS connectivity:**
+     ```bash
+     curl -v https://api.hetzner.cloud/v1/storage_boxes \
+       -H "Authorization: Bearer YOUR_TOKEN"
+     ```
+
+  4. **Verify firewall and proxy settings:**
+     - Check iptables rules
+     - Verify no corporate proxy blocking requests
+     - Ensure Docker network settings allow outbound traffic
+</Accordion>
+
+## Prometheus Integration
+
+<Accordion title="No metrics appearing in Prometheus">
+  **Cause:** Prometheus is not successfully scraping the exporter, or the exporter is not exposing metrics.
+
+  **Solution:**
+
+  1. **Verify exporter is running and healthy:**
+     ```bash
+     curl http://localhost:9509/health
+     # Expected: OK
+     ```
+
+  2. **Check metrics endpoint directly:**
+     ```bash
+     curl http://localhost:9509/metrics
+     # Should show storagebox_* metrics
+     ```
+
+  3. **Verify Prometheus configuration:**
+     ```yaml
+     scrape_configs:
+       - job_name: 'storagebox-exporter'
+         static_configs:
+           - targets: ['localhost:9509']  # Adjust hostname/port
+         scrape_interval: 60s
+     ```
+
+  4. **Check Prometheus targets page:**
+     - Navigate to http://localhost:9090/targets
+     - Find the `storagebox-exporter` job
+     - Verify status is "UP"
+     - Check for any error messages
+
+  5. **Review exporter logs:**
+     ```bash
+     # Docker
+     docker logs storagebox-exporter
+
+     # Kubernetes
+     kubectl logs -n monitoring deployment/storagebox-exporter
+
+     # Systemd
+     journalctl -u storagebox-exporter -f
+     ```
+</Accordion>
+
+<Accordion title="Metrics showing stale data">
+  **Cause:** Metrics are being served from cache, or Prometheus is not scraping frequently enough.
+
+  **Solution:**
+
+  1. **Check cache configuration:**
+     ```bash
+     # Disable cache if enabled
+     export CACHE_TTL=0
+     ```
+
+  2. **Verify Prometheus scrape interval:**
+     ```yaml
+     scrape_configs:
+       - job_name: 'storagebox-exporter'
+         scrape_interval: 60s  # Adjust as needed
+     ```
+
+  3. **Check exporter cache metrics:**
+     ```promql
+     # Query Prometheus for cache hits/misses
+     storagebox_exporter_cache_hits_total
+     storagebox_exporter_cache_misses_total
+     ```
+
+  4. **Force cache clear (restart exporter):**
+     ```bash
+     docker restart storagebox-exporter
+     # OR
+     kubectl rollout restart deployment/storagebox-exporter -n monitoring
+     ```
+</Accordion>
+
+## Grafana Dashboard
+
+<Accordion title="Grafana dashboard shows 'No data'">
+  **Cause:** The dashboard cannot find metrics, either due to incorrect data source configuration or missing metrics.
+
+  **Solution:**
+
+  1. **Verify Prometheus is scraping the exporter:**
+     - Go to Prometheus: http://localhost:9090
+     - Execute query: `storagebox_info`
+     - Should return storage box information
+
+  2. **Check Grafana data source:**
+     - Navigate to **Configuration** → **Data Sources**
+     - Select your Prometheus data source
+     - Click **Save & Test**
+     - Should show "Data source is working"
+
+  3. **Verify data source URL:**
+     ```
+     http://prometheus:9090  # Docker Compose
+     http://localhost:9090   # Local
+     http://prometheus.monitoring.svc:9090  # Kubernetes
+     ```
+
+  4. **Check time range:**
+     - Adjust the time range in Grafana (top-right corner)
+     - Try "Last 1 hour" or "Last 6 hours"
+
+  5. **Verify storage box variable:**
+     - Check the "Storage Box" dropdown at the top of the dashboard
+     - Ensure it shows your storage boxes
+     - If empty, check the variable query in dashboard settings
+</Accordion>
+
+<Accordion title="Dashboard panels show 'N/A' or empty values">
+  **Cause:** Specific metrics are missing or labels don't match dashboard queries.
+
+  **Solution:**
+
+  1. **Verify all metrics are being exported:**
+     ```bash
+     curl http://localhost:9509/metrics | grep storagebox_
+     ```
+
+  2. **Check metric labels:**
+     ```promql
+     # In Prometheus, verify labels match dashboard expectations
+     storagebox_disk_usage_bytes
+     ```
+
+  3. **Inspect panel query:**
+     - Edit the panel showing N/A
+     - Check the Query tab
+     - Run the query in Prometheus to debug
+
+  4. **Re-import dashboard:**
+     - Download latest [grafana-dashboard.json](https://github.com/crstian19/prometheus-storagebox-exporter/blob/main/grafana-provisioning/dashboards/grafana-dashboard.json)
+     - Import as new dashboard
+     - Delete old dashboard if new one works
+</Accordion>
+
+## Docker & Kubernetes
+
+<Accordion title="Docker container exits immediately">
+  **Cause:** Missing required environment variables or configuration errors.
+
+  **Solution:**
+
+  1. **Check container logs:**
+     ```bash
+     docker logs storagebox-exporter
+     ```
+
+  2. **Verify environment variables:**
+     ```bash
+     docker inspect storagebox-exporter | jq '.[0].Config.Env'
+     ```
+
+  3. **Run with proper configuration:**
+     ```bash
+     docker run -d \
+       --name storagebox-exporter \
+       -p 9509:9509 \
+       -e HETZNER_TOKEN="your-token" \
+       -e LOG_LEVEL="debug" \
+       ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+
+     # Watch logs
+     docker logs -f storagebox-exporter
+     ```
+</Accordion>
+
+<Accordion title="Kubernetes pod CrashLoopBackOff">
+  **Cause:** Configuration issues, missing secrets, or resource constraints.
+
+  **Solution:**
+
+  1. **Check pod logs:**
+     ```bash
+     kubectl logs -n monitoring deployment/storagebox-exporter
+     ```
+
+  2. **Verify secret exists:**
+     ```bash
+     kubectl get secret -n monitoring storagebox-exporter-secret
+     kubectl describe secret -n monitoring storagebox-exporter-secret
+     ```
+
+  3. **Check pod events:**
+     ```bash
+     kubectl describe pod -n monitoring -l app=storagebox-exporter
+     ```
+
+  4. **Verify resource limits:**
+     ```bash
+     kubectl top pod -n monitoring -l app=storagebox-exporter
+     ```
+
+  5. **Check secret is properly mounted:**
+     ```yaml
+     # In deployment.yaml
+     env:
+     - name: HETZNER_TOKEN
+       valueFrom:
+         secretKeyRef:
+           name: storagebox-exporter-secret
+           key: hetzner-token  # Verify this key exists
+     ```
+</Accordion>
+
+## Configuration Issues
+
+<Accordion title="Exporter not listening on expected port">
+  **Cause:** Port conflict or incorrect `LISTEN_ADDRESS` configuration.
+
+  **Solution:**
+
+  1. **Check current listening address:**
+     ```bash
+     # Linux
+     netstat -tlnp | grep 9509
+     # macOS
+     lsof -i :9509
+     ```
+
+  2. **Set custom listen address:**
+     ```bash
+     export LISTEN_ADDRESS=":9510"
+     ./prometheus-storagebox-exporter
+     ```
+
+  3. **For Docker, map to different host port:**
+     ```bash
+     docker run -d -p 9510:9509 \
+       -e HETZNER_TOKEN="your-token" \
+       ghcr.io/crstian19/prometheus-storagebox-exporter:latest
+     ```
+</Accordion>
+
+<Accordion title="Cache not working as expected">
+  **Cause:** Cache is disabled by default or misconfigured.
+
+  **Solution:**
+
+  **Understand default behavior:**
+  - Cache is **disabled by default** (`CACHE_TTL=0`) following Prometheus best practices
+  - Every scrape fetches fresh data from the API
+  - Use Prometheus `scrape_interval` to control scraping frequency instead
+
+  **Enable cache (only if needed):**
+  ```bash
+  export CACHE_TTL=300              # Cache for 5 minutes
+  export CACHE_MAX_SIZE=5242880     # 5MB limit
+  export CACHE_CLEANUP_INTERVAL=60  # Clean up every 60s
+  ./prometheus-storagebox-exporter
+  ```
+
+  **Verify cache is working:**
+  ```bash
+  # Check cache metrics
+  curl http://localhost:9509/metrics | grep cache
+  ```
+
+  **Expected output when cache is enabled:**
+  ```
+  storagebox_exporter_cache_hits_total 10
+  storagebox_exporter_cache_misses_total 2
+  ```
+
+  <Warning>
+    Only enable caching if you have multiple Prometheus instances or rate limiting concerns. The recommended approach is to use Prometheus scrape intervals.
+  </Warning>
+</Accordion>
+
+## Need More Help?
+
+If your issue isn't covered here:
+
+1. Check the [Debugging Guide](/troubleshooting/debugging) for detailed debugging steps
+2. Review the [Configuration Reference](/configuration/environment-variables)
+3. Check the [GitHub Issues](https://github.com/crstian19/prometheus-storagebox-exporter/issues)
+4. Enable debug logging and examine the output (see [Debugging Guide](/troubleshooting/debugging))

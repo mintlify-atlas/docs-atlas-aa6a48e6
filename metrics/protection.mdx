@@ -1,0 +1,420 @@
+---
+title: Protection & Snapshot Metrics
+description: Delete protection and automatic snapshot configuration metrics
+---
+
+Protection and snapshot metrics expose the configuration status of safety features designed to prevent accidental data loss on Hetzner Storage Boxes.
+
+## Protection Metrics
+
+### storagebox_protection_delete
+
+<ParamField path="storagebox_protection_delete" type="Gauge">
+  Delete protection status for the storage box.
+</ParamField>
+
+**Description:**
+Indicates whether delete protection is enabled. When enabled, the storage box cannot be deleted through the Hetzner Cloud Console or API, preventing accidental deletion.
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+**Values:**
+- `1` = Delete protection enabled (storage box is protected)
+- `0` = Delete protection disabled (storage box can be deleted)
+
+**Source:** `box.Protection.Delete` from Hetzner API (internal/collector/storagebox.go:136-141)
+
+**Implementation:**
+```go
+// From internal/collector/storagebox.go:401-407
+ch <- prometheus.MustNewConstMetric(
+    c.protectionDelete,
+    prometheus.GaugeValue,
+    boolToFloat64(box.Protection.Delete),
+    id, name,
+)
+```
+
+**Example:**
+```promql
+storagebox_protection_delete{id="12345",name="backup-prod"} 1
+```
+
+**Usage Pattern:**
+```promql
+# Find unprotected storage boxes
+storagebox_protection_delete == 0
+
+# Count protected storage boxes
+count(storagebox_protection_delete == 1)
+
+# Production storage boxes without protection
+storagebox_protection_delete{name=~"prod-.*|production-.*"} == 0
+```
+
+---
+
+## Snapshot Metrics
+
+### storagebox_snapshot_plan_enabled
+
+<ParamField path="storagebox_snapshot_plan_enabled" type="Gauge">
+  Automatic snapshot plan configuration status.
+</ParamField>
+
+**Description:**
+Indicates whether an automatic snapshot plan is configured and enabled. Snapshot plans automatically create ZFS snapshots of your data at scheduled intervals.
+
+**Labels:**
+
+<ResponseField name="id" type="string" required>
+  Storage box ID
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Storage box name
+</ResponseField>
+
+**Values:**
+- `1` = Snapshot plan configured and enabled
+- `0` = No snapshot plan or plan is disabled
+
+**Source:** `box.SnapshotPlan.Enabled` from Hetzner API (internal/collector/storagebox.go:130-135)
+
+**Implementation:**
+```go
+// From internal/collector/storagebox.go:389-399
+snapshotEnabled := float64(0)
+if box.SnapshotPlan != nil && box.SnapshotPlan.Enabled {
+    snapshotEnabled = 1
+}
+ch <- prometheus.MustNewConstMetric(
+    c.snapshotPlan,
+    prometheus.GaugeValue,
+    snapshotEnabled,
+    id, name,
+)
+```
+
+**Example:**
+```promql
+storagebox_snapshot_plan_enabled{id="12345",name="backup-prod"} 1
+```
+
+**Note:** This metric only indicates if a snapshot plan exists and is enabled. It does not provide details about snapshot frequency, retention, or count. For snapshot space usage, see [`storagebox_disk_usage_snapshots_bytes`](/metrics/storage#storagebox_disk_usage_snapshots_bytes).
+
+**Usage Pattern:**
+```promql
+# Storage boxes without snapshot plans
+storagebox_snapshot_plan_enabled == 0
+
+# Count storage boxes with snapshots enabled
+count(storagebox_snapshot_plan_enabled == 1)
+
+# Production storage without snapshots
+storagebox_snapshot_plan_enabled{name=~"prod-.*"} == 0
+```
+
+---
+
+## Combined Protection Status
+
+### Both Protection Features Enabled
+
+```promql
+# Storage boxes with both delete protection and snapshot plan
+(
+  storagebox_protection_delete == 1
+  and on(id, name)
+  storagebox_snapshot_plan_enabled == 1
+)
+```
+
+### No Protection Features Enabled
+
+```promql
+# Storage boxes with neither protection feature enabled
+(
+  storagebox_protection_delete == 0
+  and on(id, name)
+  storagebox_snapshot_plan_enabled == 0
+)
+```
+
+### Protection Score
+
+Create a composite score (0-2) representing enabled protection features:
+
+```promql
+sum by (id, name) (
+  storagebox_protection_delete,
+  storagebox_snapshot_plan_enabled
+)
+```
+
+**Interpretation:**
+- `0` = No protection enabled (highest risk)
+- `1` = One protection feature enabled (moderate protection)
+- `2` = Both features enabled (best protection)
+
+---
+
+## Alerting Examples
+
+### Production Storage Without Protection
+
+```yaml
+- alert: ProductionStorageBoxUnprotected
+  expr: |
+    storagebox_protection_delete{name=~"prod-.*|production-.*"} == 0
+  for: 30m
+  labels:
+    severity: warning
+  annotations:
+    summary: "Production storage box {{ $labels.name }} lacks delete protection"
+    description: "Storage box {{ $labels.name }} ({{ $labels.id }}) is a production resource but does not have delete protection enabled."
+```
+
+### Critical Storage Without Snapshots
+
+```yaml
+- alert: CriticalStorageBoxNoSnapshots
+  expr: |
+    storagebox_snapshot_plan_enabled{name=~"prod-.*|backup-.*|critical-.*"} == 0
+  for: 1h
+  labels:
+    severity: critical
+  annotations:
+    summary: "Critical storage box {{ $labels.name }} has no snapshot plan"
+    description: "Storage box {{ $labels.name }} ({{ $labels.id }}) is critical but has no automatic snapshot plan configured. Data loss risk is high."
+```
+
+### No Protection Features Enabled
+
+```yaml
+- alert: StorageBoxNoProtection
+  expr: |
+    sum by (id, name) (
+      storagebox_protection_delete,
+      storagebox_snapshot_plan_enabled
+    ) == 0
+  for: 24h
+  labels:
+    severity: warning
+  annotations:
+    summary: "Storage box {{ $labels.name }} has no protection features"
+    description: "Storage box {{ $labels.name }} has neither delete protection nor snapshot plan enabled."
+```
+
+### Snapshot Plan Disabled
+
+```yaml
+- alert: StorageBoxSnapshotPlanDisabled
+  expr: |
+    # Alert on recent changes from enabled to disabled
+    storagebox_snapshot_plan_enabled == 0
+    and
+    changes(storagebox_snapshot_plan_enabled[1h]) > 0
+  labels:
+    severity: warning
+  annotations:
+    summary: "Snapshot plan disabled on {{ $labels.name }}"
+    description: "Automatic snapshots were disabled on storage box {{ $labels.name }} ({{ $labels.id }})."
+```
+
+### Delete Protection Removed
+
+```yaml
+- alert: StorageBoxProtectionRemoved
+  expr: |
+    # Alert when delete protection is disabled
+    storagebox_protection_delete == 0
+    and
+    changes(storagebox_protection_delete[15m]) > 0
+  for: 1m
+  labels:
+    severity: critical
+  annotations:
+    summary: "Delete protection removed from {{ $labels.name }}"
+    description: "Delete protection was removed from storage box {{ $labels.name }} ({{ $labels.id }}). This storage box can now be deleted."
+```
+
+---
+
+## Best Practices
+
+<Note>
+  **Recommended Configuration**: Enable both delete protection and snapshot plans for production and critical storage boxes to maximize data safety.
+</Note>
+
+### When to Enable Delete Protection
+
+✅ **Always enable for:**
+- Production storage boxes
+- Backup storage boxes
+- Long-term archive storage
+- Shared storage used by multiple services
+
+⚠️ **Consider for:**
+- Development storage with important test data
+- Staging environments that mirror production
+
+❌ **Optional for:**
+- Temporary storage boxes
+- Development/testing environments
+- Cache or ephemeral data storage
+
+### When to Enable Snapshot Plans
+
+✅ **Always enable for:**
+- Primary data storage
+- Backup storage (for backup versioning)
+- Production databases
+- User-generated content storage
+
+⚠️ **Consider for:**
+- Development storage (to enable quick rollbacks)
+- Staging environments
+
+❌ **Not needed for:**
+- Write-once, read-many backup archives
+- Static content that doesn't change
+- Cache or temporary files
+
+<Warning>
+  Snapshots consume disk space. Monitor [`storagebox_disk_usage_snapshots_bytes`](/metrics/storage#storagebox_disk_usage_snapshots_bytes) to ensure snapshots don't cause storage quota issues.
+</Warning>
+
+---
+
+## Monitoring Dashboard Examples
+
+### Protection Status Table
+
+**Query for Grafana Table:**
+
+```promql
+# Protection status
+storagebox_protection_delete
+
+# Snapshot plan status
+storagebox_snapshot_plan_enabled
+
+# Join with storage box info
+storagebox_info
+```
+
+**Table Transformations:**
+1. Join by field: `id`, `name`
+2. Organize fields: name, id, location, storage_type, protection_delete, snapshot_plan_enabled
+3. Add value mappings:
+   - `1` → "✅ Enabled" (green)
+   - `0` → "❌ Disabled" (red)
+
+### Protection Score Stat Panel
+
+```promql
+# Total protection score across all storage boxes
+sum(
+  storagebox_protection_delete + storagebox_snapshot_plan_enabled
+)
+```
+
+**Panel Configuration:**
+- Visualization: Stat
+- Calculation: Last
+- Unit: None
+- Thresholds:
+  - Red: 0-50% of max possible
+  - Yellow: 50-80%
+  - Green: 80-100%
+
+### Unprotected Storage Count
+
+```promql
+# Count storage boxes without delete protection
+count(storagebox_protection_delete == 0)
+```
+
+```promql
+# Count storage boxes without snapshot plans
+count(storagebox_snapshot_plan_enabled == 0)
+```
+
+### Protection Status Pie Chart
+
+```promql
+# Fully protected (both features enabled)
+count(
+  storagebox_protection_delete == 1
+  and on(id, name)
+  storagebox_snapshot_plan_enabled == 1
+)
+
+# Partially protected (one feature enabled)
+count(
+  sum by (id, name) (
+    storagebox_protection_delete,
+    storagebox_snapshot_plan_enabled
+  ) == 1
+)
+
+# Unprotected (no features enabled)
+count(
+  sum by (id, name) (
+    storagebox_protection_delete,
+    storagebox_snapshot_plan_enabled
+  ) == 0
+)
+```
+
+---
+
+## Related Metrics
+
+- [Storage Metrics](/metrics/storage) - Snapshot disk usage: `storagebox_disk_usage_snapshots_bytes`
+- [Access Settings](/metrics/access-settings) - Access control configuration
+- [Exporter Metrics](/metrics/exporter) - Monitoring scrape health
+
+---
+
+## Configuration Management
+
+Protection and snapshot settings are configured through the Hetzner Cloud Console or API. The exporter provides read-only monitoring of these settings.
+
+### Enabling Delete Protection
+
+**Via Hetzner Cloud Console:**
+1. Navigate to Storage Boxes
+2. Select your storage box
+3. Go to **Protection** tab
+4. Enable **Delete Protection**
+
+**Via Hetzner Cloud API:**
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $HETZNER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"delete":true}' \
+  https://api.hetzner.cloud/v1/storage_boxes/{id}/actions/change_protection
+```
+
+### Configuring Snapshot Plans
+
+**Via Hetzner Cloud Console:**
+1. Navigate to Storage Boxes
+2. Select your storage box
+3. Go to **Snapshots** tab
+4. Configure snapshot schedule and retention
+
+<Info>
+  Changes to protection and snapshot settings will be reflected in metrics within the next scrape interval (default: 60 seconds).
+</Info>
